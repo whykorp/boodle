@@ -1,6 +1,28 @@
+<div align="center">
+
+<img src="public/icons/icon-192.png" alt="" width="96" height="96">
+
 # Boodle
 
-**Boodle, c'est un site de révision que ta classe héberge elle-même.** Vous y partagez vos fiches de cours, quiz, flashcards et cartes mentales. Libre, gratuit, sans pub et sans traceur.
+**Le site de révision que ta classe héberge elle-même.**
+Fiches, quiz, flashcards et cartes mentales, au même endroit. Libre, gratuit, sans pub et sans traceur.
+
+[![Version](https://img.shields.io/badge/version-1.0.0-1f5fbf)](CHANGELOG.md)
+[![Licence MIT](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
+[![Python ≥ 3.11](https://img.shields.io/badge/python-%E2%89%A5%203.11-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Dépendances : 0](https://img.shields.io/badge/d%C3%A9pendances-0-brightgreen)](server/app.py)
+[![Sans compilation](https://img.shields.io/badge/build-aucun-brightgreen)](#comment-ça-marche)
+[![PWA](https://img.shields.io/badge/PWA-installable-5A0FC8?logo=pwa&logoColor=white)](public/manifest.json)
+[![CSP stricte](https://img.shields.io/badge/CSP-stricte-success)](deploy/nginx-boodle.conf)
+[![Traceurs : 0](https://img.shields.io/badge/traceurs-0-success)](#sécurité)
+
+[Fonctionnalités](#ce-que-ça-fait) · [Captures](#captures) · [Installer](INSTALL.md) · [Écrire des fiches](exemple-contenu/MODELE.md) · [Historique](CHANGELOG.md)
+
+<img src="docs/captures/accueil.png" alt="Page d'accueil de Boodle : annonce épinglée, raccourcis de révision et prochains contrôles avec compte à rebours" width="860">
+
+</div>
+
+---
 
 Pense à un « Moodle » fait par et pour les élèves. Une personne installe Boodle sur un petit serveur, crée les comptes de ses camarades, et tout le monde révise au même endroit, sur PC comme sur téléphone.
 
@@ -13,6 +35,23 @@ Pense à un « Moodle » fait par et pour les élèves. Une personne installe Bo
 - **Panel admin** : comptes, éditeur de fiches en formulaire (ou en JSON) qui publie dans le dépôt git, statistiques anonymes, modération.
 - **Appli installable** (PWA), thème clair/sombre automatique, imprimable, accessible au clavier.
 - **Respect de la vie privée** : comptes nominatifs pour savoir qui peut entrer, mais aucune statistique nominative, aucun service externe. La progression de chacun reste sur son appareil.
+
+## Captures
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/captures/quiz.png" alt="Quiz interactif avec correction immédiate"><br><sub>Quiz interactif avec correction immédiate</sub></td>
+    <td width="50%"><img src="docs/captures/carte-mentale.png" alt="Carte mentale générée depuis le JSON"><br><sub>Carte mentale dessinée automatiquement</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/captures/editeur.png" alt="Éditeur de fiche en formulaire dans le panel admin"><br><sub>Éditeur de fiches du panel admin (publie dans git)</sub></td>
+    <td align="center">
+      <img src="docs/captures/mobile-accueil.png" alt="Accueil sur téléphone en thème sombre" width="45%">
+      <img src="docs/captures/mobile-flashcards.png" alt="Flashcards sur téléphone en thème sombre" width="45%"><br>
+      <sub>Sur téléphone, en thème sombre</sub>
+    </td>
+  </tr>
+</table>
 
 ## Comment ça marche
 
@@ -48,7 +87,19 @@ Une faille ? Ouvre une issue sans détails sensibles et demande un contact priv�
 
 ## Contribuer
 
-Les issues et pull requests sont les bienvenues. Les versions suivent le [versionnage sémantique](https://semver.org/lang/fr/) ; l'historique est dans [CHANGELOG.md](CHANGELOG.md).
+Les issues et pull requests sont les bienvenues. Les nouveautés se font sur une branche (`feat/…`, `fix/…`) puis arrivent sur `main` par pull request.
+
+### Versions et releases
+
+Les versions suivent le [versionnage sémantique](https://semver.org/lang/fr/) : `MAJEUR.MINEUR.CORRECTIF`. L'historique est dans [CHANGELOG.md](CHANGELOG.md).
+
+Pour publier une version :
+
+1. Mettre `VERSION` à jour dans `server/app.py` et dans `public/sw.js` (`boodle-vX.Y.Z`).
+2. Ajouter la section `## [X.Y.Z] - AAAA-MM-JJ` en haut de `CHANGELOG.md`.
+3. Commiter, puis `git tag vX.Y.Z && git push origin main vX.Y.Z`.
+
+Le workflow [`release.yml`](.github/workflows/release.yml) vérifie que le code et le CHANGELOG sont bien à cette version, puis crée la release GitHub avec les notes du CHANGELOG. Un tag comme `v1.1.0-beta.1` donne une pré-version.
 
 ## Licence
 

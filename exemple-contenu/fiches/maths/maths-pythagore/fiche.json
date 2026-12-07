@@ -1,0 +1,24 @@
+{
+  "id": "maths-pythagore",
+  "titre": "Le théorème de Pythagore",
+  "genre": "fiche",
+  "matiere": "Maths",
+  "prof": "",
+  "chapitre": "1 - Géométrie",
+  "bloc": "",
+  "tags": ["géométrie", "triangle"],
+  "maj": "2026-12-07",
+  "auteur": "Boodle",
+  "sources": ["Fiche d'exemple"],
+  "blocs": [
+    { "type": "definition", "terme": "Théorème de Pythagore", "texte": "Dans un triangle **rectangle**, le carré de l'hypoténuse est égal à la somme des carrés des deux autres côtés : `a² + b² = c²`." },
+    { "type": "encadre", "style": "astuce", "titre": "", "texte": "L'hypoténuse est toujours le côté **opposé à l'angle droit**, et le plus long." },
+    { "type": "tableau", "entetes": ["a", "b", "c (hypoténuse)"], "lignes": [["3", "4", "5"], ["5", "12", "13"], ["8", "15", "17"]] },
+    { "type": "titre", "texte": "Réciproque", "niveau": 2 },
+    { "type": "paragraphe", "texte": "Si `a² + b² = c²`, alors le triangle est rectangle. Pratique pour vérifier un angle droit !" },
+    { "type": "quiz", "questions": [
+      { "question": "Un triangle a pour côtés 6, 8 et 10. Est-il rectangle ?", "choix": ["Oui", "Non"], "bonne": 0, "reponse": "Oui : 36 + 64 = 100 = 10²." },
+      { "question": "Quel côté est l'hypoténuse ?", "choix": ["Le plus court", "Celui opposé à l'angle droit", "N'importe lequel"], "bonne": 1, "reponse": "Le côté opposé à l'angle droit, le plus long." }
+    ] }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "id": "maths-pythagore-carte",
+  "titre": "Carte mentale : Pythagore",
+  "genre": "carte-mentale",
+  "matiere": "Maths",
+  "prof": "",
+  "chapitre": "1 - Géométrie",
+  "bloc": "",
+  "tags": ["géométrie"],
+  "maj": "2026-12-07",
+  "auteur": "Boodle",
+  "sources": ["Fiche d'exemple"],
+  "blocs": [
+    { "type": "carte_mentale", "titre": "Pythagore", "racine": { "texte": "Pythagore", "enfants": [
+      { "texte": "Théorème", "enfants": [{ "texte": "a² + b² = c²", "enfants": [] }, { "texte": "triangle rectangle", "enfants": [] }] },
+      { "texte": "Réciproque", "enfants": [{ "texte": "prouver un angle droit", "enfants": [] }] },
+      { "texte": "Triplets", "enfants": [{ "texte": "3 - 4 - 5", "enfants": [] }, { "texte": "5 - 12 - 13", "enfants": [] }] },
+      { "texte": "Pièges", "enfants": [{ "texte": "bien repérer l'hypoténuse", "enfants": [] }] }
+    ] } }
+  ]
+}

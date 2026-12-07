@@ -1,0 +1,22 @@
+{
+  "id": "anglais-verbes-irreguliers-flashcards",
+  "titre": "Flashcards : verbes irréguliers",
+  "genre": "flashcards",
+  "matiere": "Anglais",
+  "prof": "",
+  "chapitre": "1 - Grammaire",
+  "bloc": "",
+  "tags": ["verbes"],
+  "maj": "2026-12-07",
+  "auteur": "Boodle",
+  "sources": ["Fiche d'exemple"],
+  "blocs": [
+    { "type": "flashcards", "titre": "Verbes irréguliers", "cartes": [
+      { "recto": "to be", "verso": "was / were — been" },
+      { "recto": "to go", "verso": "went — gone" },
+      { "recto": "to take", "verso": "took — taken" },
+      { "recto": "to write", "verso": "wrote — written" },
+      { "recto": "to know", "verso": "knew — known" }
+    ] }
+  ]
+}

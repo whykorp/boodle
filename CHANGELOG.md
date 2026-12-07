@@ -2,6 +2,15 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+### Documentation
+- README avec badges, captures d'écran et procédure de release.
+- Fiches d'exemple en plus : fiche + carte mentale de maths, flashcards d'anglais.
+
+### Outillage
+- Workflow GitHub `release.yml` : un tag `vX.Y.Z` crée la release avec les notes du CHANGELOG.
+
 ## [1.0.0] - 2026-12-07
 
 Première version publique, issue du site de révision d'une classe de BTS SIO.
@@ -13,3 +22,6 @@ Première version publique, issue du site de révision d'une classe de BTS SIO.
 - Annonces en markdown, contrôles avec compte à rebours et fiches jointes, commentaires, réactions, demandes.
 - Panel admin : comptes, éditeur de fiches (formulaire ou JSON) qui publie dans git, images et PDF, statistiques anonymes, modération, journal, nom du site réglable.
 - PWA installable, thème clair/sombre, impression, sauvegarde nocturne de la base.
+
+[Non publié]: https://github.com/whykorp/boodle/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/whykorp/boodle/releases/tag/v1.0.0
