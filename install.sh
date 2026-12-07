@@ -313,16 +313,17 @@ if [ "$PRONOTE" = 1 ] || [ -f /etc/systemd/system/boodle-pronote.service ]; then
     systemctl daemon-reload
     systemctl enable -q --now boodle-pronote.timer
     ok "synchro toutes les 30 minutes, de 6 h à 22 h"
-    if [ ! -f "$DATA/pronote/identifiants.json" ]; then
+    if ! ls "$DATA"/pronote/comptes/*/identifiants.json "$DATA/pronote/identifiants.json" >/dev/null 2>&1; then
         if [ "$OUI" = 0 ] && [ -r /dev/tty ]; then
             info "Connexion à ton compte Pronote (ton mot de passe n'est pas enregistré) :"
             (cd "$SRC/pronote" && en_boodle env BOODLE_DATA_DIR="$DATA" "$VENV/bin/python" connexion.py < /dev/tty) \
                 && systemctl start boodle-pronote.service && ok "première synchro faite" \
                 || alerte "connexion non terminée, relance-la quand tu veux (commande ci-dessous)"
         fi
-        [ -f "$DATA/pronote/identifiants.json" ] || info "Pour te connecter : cd $SRC/pronote && sudo -u $UTIL $VENV/bin/python connexion.py"
+        ls "$DATA"/pronote/comptes/*/identifiants.json >/dev/null 2>&1 || info "Pour te connecter : sudo -u $UTIL $VENV/bin/python $SRC/pronote/connexion.py"
     else
-        ok "compte Pronote déjà connecté"
+        ok "compte(s) Pronote déjà connecté(s)"
+        info "Ajouter un compte (autre groupe) : sudo -u $UTIL $VENV/bin/python $SRC/pronote/connexion.py --nom p2"
     fi
 fi
 

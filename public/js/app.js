@@ -137,7 +137,7 @@
       else if (parts[0] === "points-faibles") await pagePointsFaibles();
       else if (parts[0] === "defi") await pageDefi();
       else if (parts[0] === "controles") await pageControles();
-      else if (parts[0] === "agenda") await pageAgenda();
+      else if (parts[0] === "agenda") await pageAgenda(params);
       else if (parts[0] === "controle" && parts[1]) await pageControle(parts[1]);
       else if (parts[0] === "admin" && moi.role !== "admin") vider(el("p", { class: "erreur", text: "Réservé aux admins." }));
       else if (parts[0] === "admin" && parts[1] === "fiche") await pageEditeur(parts[2] || null);
@@ -1630,26 +1630,39 @@
     return t.charAt(0).toUpperCase() + t.slice(1);
   }
   const couleurOk = c => typeof c === "string" && /^#[0-9a-fA-F]{6}$/.test(c);
+  // un cours ou devoir sans groupe est pour toute la classe ; sinon, seulement pour les groupes cochés dans « Mon compte »
+  const pourMoi = (p, x) => !(p.mes_groupes || []).length || !(x.groupes || []).length || x.groupes.some(g => p.mes_groupes.includes(g));
+  function filtrer(p, tous) {
+    return tous ? p : { ...p, edt: p.edt.filter(c => pourMoi(p, c)), devoirs: p.devoirs.filter(d => pourMoi(p, d)) };
+  }
+  function aideGroupes(p) {
+    if (!(p.groupes || []).length) return null;
+    return (p.mes_groupes || []).length
+      ? el("p", { class: "vide pn-maj" }, "Groupes : " + p.mes_groupes.join(", ") + " · ", el("a", { href: "#/compte", text: "changer" }))
+      : el("p", { class: "vide pn-maj" }, `Tu vois tous les groupes (${p.groupes.join(", ")}). `, el("a", { href: "#/compte", text: "Choisis les tiens dans Mon compte" }), ".");
+  }
   function ligneCours(c) {
     const badges = [c.annule ? ["annule", c.statut || "Annulé"] : c.statut ? ["modif", c.statut] : null,
       c.controle ? ["controle", "Contrôle"] : null, c.sortie ? ["modif", "Sortie"] : null].filter(Boolean);
     return el("li", { class: "cours" + (c.annule ? " annule" : ""), style: couleurOk(c.couleur) ? "--cc:" + c.couleur : null },
       el("span", { class: "cours-h", text: `${heure(c.debut)} – ${heure(c.fin)}` }),
       el("span", { class: "cours-m" }, el("strong", { text: c.matiere }),
-        el("small", { text: [c.salle, c.prof, c.groupe].filter(Boolean).join(" · ") })),
+        el("small", { text: [c.salle, c.prof, (c.groupes || []).join(", ")].filter(Boolean).join(" · ") })),
       badges.length ? el("span", { class: "cours-b" }, badges.map(([k, t]) => el("span", { class: "pbadge " + k, text: t }))) : null);
   }
   function carteDevoir(d, avecDate) {
     return el("li", { class: "devoir", style: couleurOk(d.couleur) ? "--cc:" + d.couleur : null },
-      el("div", { class: "devoir-t" }, el("strong", { text: d.matiere || "Devoir" }), avecDate ? el("span", { class: "vide", text: " · pour " + nomJour(d.date).toLowerCase() }) : null),
+      el("div", { class: "devoir-t" }, el("strong", { text: d.matiere || "Devoir" }), avecDate ? el("span", { class: "vide", text: " · pour " + nomJour(d.date).toLowerCase() }) : null,
+        (d.groupes || []).length ? el("span", { class: "pbadge modif", text: d.groupes.join(", ") }) : null),
       el("p", { class: "devoir-x", text: d.texte }));
   }
   function infoMaj(p) {
     return el("p", { class: "vide pn-maj" }, p.demo ? "Données de démonstration · " : "",
       p.maj ? "Pronote, mis à jour " + nomJour(p.maj.slice(0, 10)).toLowerCase() + " à " + heure(p.maj) : "Pas encore synchronisé",
-      p.erreur ? el("span", { class: "erreur", text: ` · dernière synchro en échec (${heure(p.erreur_le || "T00:00")}) : ${p.erreur}` }) : null);
+      p.erreurs ? el("span", { class: "erreur", text: ` · synchro en échec (${heure(p.erreur_le || "T00:00")}) : ` + Object.entries(p.erreurs).map(([k, v]) => (k === "*" ? "" : k + " : ") + v).join(" ; ") }) : null);
   }
-  function blocAujourdhui(p) {
+  function blocAujourdhui(brut) {
+    const p = filtrer(brut, false);
     const maintenant = new Date(), auj = jourISO(maintenant), hm = `${deux(maintenant.getHours())}:${deux(maintenant.getMinutes())}`;
     const parJour = {};
     p.edt.forEach(c => (parJour[c.debut.slice(0, 10)] ||= []).push(c));
@@ -1663,23 +1676,27 @@
         jour ? el("ul", { class: "pn-cours" }, parJour[jour].map(ligneCours)) : el("p", { class: "vide", text: "Pas de cours prévu." }),
         el("div", { class: "pn-devoirs" }, el("h3", { text: "📚 À faire" }),
           aFaire.length ? el("ul", {}, aFaire.map(d => carteDevoir(d, true))) : el("p", { class: "vide", text: "Rien de noté pour les prochains jours 🎉" }))),
-      p.erreur ? infoMaj(p) : null);
+      p.erreurs ? infoMaj(p) : null, (p.groupes || []).length && !(p.mes_groupes || []).length ? aideGroupes(p) : null);
   }
 
-  async function pageAgenda() {
+  async function pageAgenda(params) {
     titrer("Agenda");
-    const p = await pronote(true);
-    if (!p) {
+    const brut = await pronote(true);
+    if (!brut) {
       vider(el("h1", { text: "🗓️ Agenda" }), el("p", { class: "vide", text: "L'agenda Pronote n'est pas branché sur ce site." }),
         moi.role === "admin" ? el("p", {}, "Pour l'activer, suis ", el("code", { text: "pronote/README.md" }), " dans le dépôt de Boodle.") : null);
       return;
     }
+    const tous = params.get("tous") === "1";
+    const p = filtrer(brut, tous);
     const auj = jourISO(new Date());
     const jours = {};
     p.edt.forEach(c => { const j = c.debut.slice(0, 10); if (j >= auj) (jours[j] ||= { cours: [], devoirs: [] }).cours.push(c); });
     p.devoirs.forEach(d => { if (d.date >= auj) (jours[d.date] ||= { cours: [], devoirs: [] }).devoirs.push(d); });
     const cles = Object.keys(jours).sort();
-    vider(el("h1", { text: "🗓️ Agenda" }), infoMaj(p),
+    const bascule = (p.groupes || []).length && (p.mes_groupes || []).length
+      ? el("a", { class: "lien-vue", href: tous ? "#/agenda" : "#/agenda?tous=1", text: tous ? "Seulement mes groupes" : "Voir tous les groupes" }) : null;
+    vider(el("h1", { text: "🗓️ Agenda" }), infoMaj(p), aideGroupes(p), bascule,
       cles.length ? cles.map(j => el("section", { class: "pn-jour" + (j === auj ? " auj" : "") },
         el("h2", { text: nomJour(j) }),
         el("div", { class: "pn-grille" },
@@ -2095,6 +2112,29 @@
       } catch (e) { msgP.className = "erreur"; msgP.textContent = e.message; }
     });
     vider(form, formP);
+    pronote().then(p => {
+      if (!p || !(p.groupes || []).length || !location.hash.startsWith("#/compte")) return;
+      const cases = p.groupes.map((g, i) => {
+        const c = el("input", { id: "g" + i, type: "checkbox", value: g });
+        c.checked = (p.mes_groupes || []).includes(g);
+        return el("div", { class: "champ case" }, c, el("label", { for: "g" + i, text: g }));
+      });
+      const msgG = el("p", { role: "status" });
+      const formG = el("form", { class: "form" },
+        el("h2", { text: "🗓️ Mes groupes" }),
+        el("p", { class: "vide", text: "L'agenda n'affiche que les cours et devoirs de tes groupes (plus ceux de toute la classe). Ne coche rien pour tout voir." }),
+        cases, el("button", { class: "btn", type: "submit", text: "Enregistrer" }), msgG);
+      formG.addEventListener("submit", async ev => {
+        ev.preventDefault();
+        const choix = [...formG.querySelectorAll("input:checked")].map(c => c.value);
+        try {
+          await api("moi/groupes", { method: "POST", body: JSON.stringify({ groupes: choix }) });
+          cachePronote = null;
+          msgG.className = "ok"; msgG.textContent = "Enregistré ✓";
+        } catch (e) { msgG.className = "erreur"; msgG.textContent = e.message; }
+      });
+      main.append(formG);
+    });
   }
 
   // ---------- admin

@@ -142,6 +142,8 @@ def init_db():
         if "pseudo" not in cols:
             c.execute("ALTER TABLE users ADD COLUMN pseudo TEXT")
             c.execute("ALTER TABLE users ADD COLUMN classement INTEGER NOT NULL DEFAULT 0")
+        if "groupes" not in cols:
+            c.execute("ALTER TABLE users ADD COLUMN groupes TEXT")
 
 
 def hash_password(pw):
@@ -1032,11 +1034,27 @@ def pronote_lire(user):
             return {"actif": False}
         _pronote_cache["mtime"] = mtime
     d = _pronote_cache["data"]
+    with db() as c:
+        r = c.execute("SELECT groupes FROM users WHERE id = ?", (user["id"],)).fetchone()
+    try:
+        mes = [g for g in json.loads(r["groupes"] or "[]") if isinstance(g, str)]
+    except ValueError:
+        mes = []
     rep = {"actif": True, "maj": d.get("maj"), "edt": d.get("edt") or [], "devoirs": d.get("devoirs") or [],
-           "demo": bool(d.get("demo"))}
-    if user["role"] == "admin" and d.get("erreur"):
-        rep["erreur"], rep["erreur_le"] = d["erreur"], d.get("erreur_le")
+           "groupes": d.get("groupes") or [], "mes_groupes": mes, "demo": bool(d.get("demo"))}
+    erreurs = d.get("erreurs") or ({"*": d["erreur"]} if d.get("erreur") else {})
+    if user["role"] == "admin" and erreurs:
+        rep["erreurs"], rep["erreur_le"] = erreurs, d.get("erreur_le")
     return rep
+
+
+def groupes_modifier(user, data):
+    g = data.get("groupes")
+    if not isinstance(g, list) or len(g) > 20 or not all(isinstance(x, str) and 0 < len(x) <= 40 for x in g):
+        raise ErreurAdmin("groupes invalides")
+    with db() as c:
+        c.execute("UPDATE users SET groupes = ? WHERE id = ?", (json.dumps(sorted(set(g)), ensure_ascii=False), user["id"]))
+    return {"ok": True}
 
 
 # ------------------------------------------------ import de comptes
@@ -1599,6 +1617,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(200, demande_creer(user, data))
             if chemin == "/api/moi/profil":
                 return self.json(200, profil_modifier(user, data))
+            if chemin == "/api/moi/groupes":
+                return self.json(200, groupes_modifier(user, data))
             if chemin == "/api/stats/quiz":
                 return self.json(200, stats_quiz(data))
             if chemin == "/api/defi":

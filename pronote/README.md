@@ -8,7 +8,7 @@ Seules les informations communes à la classe sont récupérées : **jamais les 
 
 ## Comment ça marche
 - Pronote n'a pas d'API publique pour les élèves : le module utilise [pronotepy](https://github.com/bain3/pronotepy) (MIT, non officiel), installé dans un environnement à part (`/opt/boodle-pronote`). Boodle lui-même reste sans dépendance.
-- Tu te connectes **une fois** avec ton compte élève (ou un QR code). Le mot de passe sert à obtenir un **jeton « appli mobile »** puis il est oublié. Seul ce jeton est gardé, dans `/var/lib/boodle/pronote/identifiants.json` (lisible par l'utilisateur `boodle` seul). Il change à chaque synchro.
+- Tu te connectes **une fois** avec ton compte élève (ou un QR code). Le mot de passe sert à obtenir un **jeton « appli mobile »** puis il est oublié. Seul ce jeton est gardé, dans `/var/lib/boodle/pronote/comptes/<nom>/identifiants.json` (lisible par l'utilisateur `boodle` seul). Il change à chaque synchro.
 - `boodle-pronote.timer` lance `synchro.py` toutes les 30 minutes de 6 h à 22 h. Le résultat va dans `/var/lib/boodle/pronote/donnees.json`, que l'API sert aux élèves connectés.
 - Si Pronote change et que la synchro casse, le site garde les dernières données et les admins voient l'erreur. Mettre à jour pronotepy règle souvent le problème.
 
@@ -31,11 +31,23 @@ sudo systemctl start boodle-pronote
 1. **QR code** : dans Pronote (web), menu de ton profil, génère le QR code de connexion à l'appli mobile en choisissant un code à 4 chiffres. Scanne-le avec l'appareil photo de ton téléphone et colle le texte obtenu (il commence par `{`).
 2. **Identifiant et mot de passe**, avec le nom de ton ENT si tu passes par celui de ton académie ou de ta région (la liste s'affiche).
 
+## Plusieurs groupes (P1, P2, SISR, SLAM…)
+Un compte Pronote ne voit que l'emploi du temps de **ses** groupes. Pour couvrir toute la classe, branche un compte par groupe :
+```bash
+sudo -u boodle /opt/boodle-pronote/bin/python /srv/boodle/pronote/connexion.py --nom p1
+sudo -u boodle /opt/boodle-pronote/bin/python /srv/boodle/pronote/connexion.py --nom p2
+sudo -u boodle /opt/boodle-pronote/bin/python /srv/boodle/pronote/connexion.py --nom sisr
+```
+- Les emplois du temps sont **fusionnés** : un cours vu par plusieurs comptes n'apparaît qu'une fois. Un groupe présent sur tous les comptes (le nom de la classe) est ignoré.
+- Chaque élève coche **ses groupes** dans « Mon compte ». L'accueil et l'Agenda n'affichent alors que ses cours et devoirs, plus ceux de toute la classe. « Voir tous les groupes » reste possible dans l'Agenda.
+- Le jeton d'un compte permet de **lire** ce compte Pronote : ne branche le compte d'un camarade qu'avec son accord. Le plus simple est qu'il tape lui-même ses identifiants dans `connexion.py`, ou qu'il passe par le QR code. Boodle ne garde que l'emploi du temps et les devoirs.
+- Retirer un compte : `sudo rm -r /var/lib/boodle/pronote/comptes/<nom>`.
+
 ## Tester sans compte
 ```bash
 sudo -u boodle python3 /srv/boodle/pronote/synchro.py --demo
 ```
-écrit un faux emploi du temps. Pour l'enlever : `sudo rm /var/lib/boodle/pronote/donnees.json`.
+écrit un faux emploi du temps (deux groupes P1 et P2). Pour l'enlever : `sudo rm /var/lib/boodle/pronote/donnees.json`.
 
 ## Couper l'accès
 ```bash

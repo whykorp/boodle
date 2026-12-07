@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
-"""Branche ton compte Pronote à Boodle (à lancer une seule fois, sur le serveur).
+"""Branche un compte Pronote à Boodle (une fois par compte, sur le serveur).
 
-  sudo -u boodle /opt/boodle-pronote/bin/python /srv/boodle/pronote/connexion.py
+  sudo -u boodle /opt/boodle-pronote/bin/python /srv/boodle/pronote/connexion.py [--nom p2]
+
+Plusieurs comptes (un par groupe : P1, P2, SISR…) peuvent être branchés : leurs
+emplois du temps sont fusionnés et chaque élève coche ses groupes dans « Mon compte ».
+--nom donne un nom court au compte (par défaut « principal »).
 
 Ton mot de passe sert UNE fois à obtenir un jeton « appli mobile », puis il est
 oublié : seul le jeton est gardé (dans /var/lib/boodle/pronote/identifiants.json,
@@ -14,7 +18,9 @@ import json
 import secrets
 import sys
 
-from commun import DOSSIER, IDENTIFIANTS, ecrire_json
+import re
+
+from commun import NOM_RE, comptes, dossier_compte, ecrire_json
 
 try:
     import pronotepy
@@ -34,7 +40,20 @@ def demander_mfa():
 
 
 def main():
-    print("Connexion de Boodle à Pronote\n")
+    nom = "principal"
+    if "--nom" in sys.argv:
+        i = sys.argv.index("--nom")
+        nom = sys.argv[i + 1] if i + 1 < len(sys.argv) else ""
+    if not re.match(NOM_RE, nom):
+        sys.exit("--nom : minuscules, chiffres et tirets, 20 caractères max (ex. p2, sisr)")
+    deja = comptes()
+    print(f"Connexion de Boodle à Pronote : compte « {nom} »")
+    if deja:
+        print("Comptes déjà branchés : " + ", ".join(deja))
+    if nom in deja:
+        print(f"  (le compte « {nom} » existe déjà : il sera remplacé)")
+    print("Le jeton obtenu permet de LIRE ce compte Pronote : ne branche le compte d'un ami")
+    print("qu'avec son accord. Boodle n'en garde que l'emploi du temps et les devoirs.\n")
     print("Deux façons de faire :")
     print("  1. QR code : dans Pronote (web), menu de ton profil > « Connexion appli mobile »,")
     print("     scanne le QR code avec ton téléphone et colle ici le texte obtenu (il commence par {).")
@@ -85,9 +104,9 @@ def main():
     except Exception as e:  # noqa: BLE001
         sys.exit(f"Impossible d'obtenir le jeton : {e}")
 
-    DOSSIER.mkdir(mode=0o700, exist_ok=True)
-    ecrire_json(IDENTIFIANTS, client.export_credentials() | {k: v for k, v in mfa.items() if v})
-    print(f"\n✓ Connecté en tant que {client.info.name}. Jeton enregistré dans {IDENTIFIANTS}")
+    cible = dossier_compte(nom) / "identifiants.json"
+    ecrire_json(cible, client.export_credentials() | {k: v for k, v in mfa.items() if v})
+    print(f"\n✓ Compte « {nom} » connecté ({client.info.name}). Jeton enregistré dans {cible}")
     print("  Lance une première synchro : sudo systemctl start boodle-pronote")
 
 
