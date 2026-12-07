@@ -117,6 +117,7 @@
 
   async function rendre() {
     const { parts, params } = route();
+    if (CONFIG.installation) return pageInstallation();
     if (parts[0] === "connexion") return pageConnexion();
     if (!moi) {
       try { moi = await api("moi"); } catch (_) { return; }
@@ -178,6 +179,107 @@
     });
     vider(form);
     user.focus();
+  }
+
+  // ---------- assistant de premier lancement (tant qu'aucun compte n'existe)
+  const REGROUPEMENTS = [["Bloc", "Blocs"], ["UE", "UE"], ["Module", "Modules"], ["Semestre", "Semestres"], ["Thème", "Thèmes"]];
+
+  function pageInstallation() {
+    formQ.hidden = true;
+    btnDeco.hidden = true;
+    lienAdmin.hidden = true;
+    lienCompte.hidden = true;
+    titrer("Installation");
+    const msg = el("p", { class: "erreur", role: "alert" });
+    const champ = (id, label, attrs = {}, aide = null) => {
+      const i = el(attrs.tag || "input", { id, name: id, ...attrs, tag: null });
+      return [el("label", { for: id, text: label }), aide ? el("p", { class: "aide", id: id + "-aide", text: aide }) : null, i];
+    };
+    const [lCode, aCode, code] = champ("i-code", "Code d'installation", { required: true, autocomplete: "off", autocapitalize: "characters", spellcheck: "false", placeholder: "ABCD-EFGH-JKLM", "aria-describedby": "i-code-aide" },
+      "Il s'affiche dans le terminal à la fin de install.sh. Sinon : sudo -u boodle python3 /srv/boodle/server/manage.py code");
+    const [lNom, , nom] = champ("i-nom", "Ton nom", { required: true, autocomplete: "name", placeholder: "Prénom Nom" });
+    const [lU, aU, u] = champ("i-u", "Identifiant", { required: true, autocomplete: "username", autocapitalize: "none", pattern: "[a-z0-9_.\\-]{2,32}", placeholder: "prenom.nom", "aria-describedby": "i-u-aide" },
+      "Minuscules, chiffres, point, tiret.");
+    const [lP, aP, pw] = champ("i-p", "Mot de passe", { type: "password", required: true, minlength: "12", autocomplete: "new-password", "aria-describedby": "i-p-aide" }, "12 caractères minimum.");
+    const [lP2, , pw2] = champ("i-p2", "Confirme le mot de passe", { type: "password", required: true, minlength: "12", autocomplete: "new-password" });
+    const [lSite, aSite, site] = champ("i-site", "Nom du site", { required: true, maxlength: "60", value: "Boodle", "aria-describedby": "i-site-aide" },
+      "Avec un tiret pour le sous-titre : « Boodle - BTS SIO ».");
+    const choix = el("select", { id: "i-grp" }, REGROUPEMENTS.map(([a, b], k) => el("option", { value: String(k), text: a === b ? a : `${a} / ${b}` })), el("option", { value: "autre", text: "Autre…" }));
+    const g1 = el("input", { id: "i-g1", maxlength: "30", placeholder: "au singulier", "aria-label": "Nom au singulier" });
+    const g2 = el("input", { id: "i-g2", maxlength: "30", placeholder: "au pluriel", "aria-label": "Nom au pluriel" });
+    const autre = el("div", { class: "deux", hidden: true }, g1, g2);
+    choix.addEventListener("change", () => { autre.hidden = choix.value !== "autre"; });
+    const [lC, aC, comptes] = champ("i-comptes", "Comptes des élèves (facultatif)", { tag: "textarea", rows: "6", spellcheck: "false", placeholder: "Léa Martin\nTom Durand\nsam.k;Samira K.", "aria-describedby": "i-comptes-aide" },
+      "Un élève par ligne. « Prénom Nom » donne l'identifiant prenom.nom ; « identifiant;Nom » pour le choisir. Tu pourras en ajouter plus tard dans Admin › Comptes.");
+    const bouton = el("button", { class: "btn", type: "submit", text: "Installer Boodle" });
+    const form = el("form", { class: "form installation" },
+      el("h1", { text: "👋 Bienvenue sur Boodle" }),
+      el("p", { text: "Trois petites étapes et ton site de révision est prêt." }),
+      el("fieldset", {}, el("legend", { text: "1. Vérification" }), lCode, aCode, code),
+      el("fieldset", {}, el("legend", { text: "2. Ton compte admin" }), lNom, nom, lU, aU, u, lP, aP, pw, lP2, pw2),
+      el("fieldset", {}, el("legend", { text: "3. Ton site" }), lSite, aSite, site,
+        el("label", { for: "i-grp", text: "Les matières sont regroupées en…" }), choix, autre, lC, aC, comptes),
+      bouton, msg);
+    nom.addEventListener("input", () => { if (!u.dataset.touche) u.value = identifiantDepuisNom(nom.value); });
+    u.addEventListener("input", () => { u.dataset.touche = "1"; });
+    form.addEventListener("submit", async ev => {
+      ev.preventDefault();
+      msg.textContent = "";
+      if (pw.value !== pw2.value) { msg.textContent = "Les deux mots de passe sont différents."; pw2.focus(); return; }
+      const [groupe, groupes] = choix.value === "autre" ? [g1.value, g2.value || g1.value] : REGROUPEMENTS[+choix.value];
+      bouton.disabled = true;
+      try {
+        const r = await api("installation", { method: "POST", body: JSON.stringify({
+          code: code.value, username: u.value, nom: nom.value, password: pw.value,
+          site: { nom: site.value, groupe, groupes }, comptes: comptes.value }) });
+        CONFIG.installation = false;
+        const c = await fetch("api/config", { credentials: "same-origin" }).then(x => x.json()).catch(() => null);
+        appliquerConfig(c);
+        moi = await api("moi");
+        installationTerminee(r);
+      } catch (e) {
+        msg.textContent = e.message;
+        bouton.disabled = false;
+      }
+    });
+    vider(form);
+    code.focus();
+  }
+
+  function identifiantDepuisNom(n) {
+    return n.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().trim()
+      .replace(/\s+/g, ".").replace(/[^a-z0-9.-]+/g, ".").replace(/\.{2,}/g, ".").replace(/^[.-]+|[.-]+$/g, "").slice(0, 28);
+  }
+
+  function installationTerminee(r) {
+    titrer("Installation terminée");
+    vider(el("section", { class: "form large installation" },
+      el("h1", { text: "🎉 C'est prêt !" }),
+      el("p", { text: `Tu es connecté en admin sur ${CONFIG.nom}.` }),
+      el("h2", { text: "Et maintenant ?" }),
+      el("ol", {},
+        el("li", {}, "Ajoute des fiches dans ton dépôt git (le format est dans ", el("code", { text: "MODELE.md" }), "), ou crée-les dans ", el("a", { href: "#/admin/fiches", text: "Admin › Fiches" }), "."),
+        el("li", {}, "Publie une annonce ou un contrôle dans ", el("a", { href: "#/admin/reglages", text: "Admin › Annonces & contrôles" }), "."),
+        el("li", {}, "Ajoute d'autres comptes dans ", el("a", { href: "#/admin/comptes", text: "Admin › Comptes" }), ".")),
+      r.crees.length || r.erreurs.length ? tableauComptesCrees(r) : null,
+      el("p", {}, el("a", { class: "btn", href: "#/", text: "Aller à l'accueil →" }))));
+  }
+
+  function tableauComptesCrees(r) {
+    const csv = "identifiant;nom;mot de passe\n" + r.crees.map(c => [c.username, c.nom, c.mot_de_passe].join(";")).join("\n") + "\n";
+    const copier = el("button", { type: "button", class: "btn secondaire petit", text: "Copier (CSV)" });
+    copier.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(csv); copier.textContent = "Copié ✓"; } catch (_) { copier.textContent = "Copie impossible"; }
+    });
+    return el("div", { class: "encadre attention comptes-crees" },
+      el("strong", { text: `${r.crees.length} compte(s) créé(s) : mots de passe affichés une seule fois` }),
+      r.crees.length ? el("div", { class: "table-wrap" }, el("table", {},
+        el("thead", {}, el("tr", {}, ["Nom", "Identifiant", "Mot de passe"].map(h => el("th", { scope: "col", text: h })))),
+        el("tbody", {}, r.crees.map(c => el("tr", {}, el("td", { text: c.nom }), el("td", {}, el("code", { text: c.username })), el("td", {}, el("code", { class: "mdp", text: c.mot_de_passe }))))))) : null,
+      r.erreurs.length ? el("ul", { class: "erreur" }, r.erreurs.map(e => el("li", { text: e }))) : null,
+      r.crees.length ? el("p", { class: "boutons" }, copier, " ",
+        el("button", { type: "button", class: "btn secondaire petit", text: "Imprimer", onclick: () => window.print() })) : null,
+      el("p", { text: "Distribue-les en main propre : chacun pourra changer le sien dans « Mon compte »." }));
   }
 
   btnDeco.addEventListener("click", async () => {
@@ -1984,9 +2086,23 @@
         afficherMdp(document.getElementById("zone-mdp"), nomU, r.mot_de_passe);
       } catch (e) { msg.textContent = e.message; }
     });
+    const liste = el("textarea", { id: "imp", rows: "6", spellcheck: "false", placeholder: "Léa Martin\nTom Durand\nsam.k;Samira K.", "aria-describedby": "imp-aide" });
+    const formImp = el("form", { class: "form large" }, el("h2", { text: "Importer une liste" }),
+      el("label", { for: "imp", text: "Un élève par ligne" }),
+      el("p", { class: "aide", id: "imp-aide", text: "« Prénom Nom » donne l'identifiant prenom.nom ; « identifiant;Nom » pour le choisir. Tu peux coller une colonne de tableur. Mots de passe générés automatiquement." }),
+      liste, el("button", { class: "btn", type: "submit", text: "Créer les comptes" }));
+    formImp.addEventListener("submit", async ev => {
+      ev.preventDefault();
+      msg.textContent = "";
+      try {
+        const r = await api("admin/import-comptes", { method: "POST", body: JSON.stringify({ texte: liste.value }) });
+        await adminComptes();
+        document.getElementById("zone-mdp").replaceChildren(tableauComptesCrees(r));
+      } catch (e) { msg.textContent = e.message; }
+    });
     zoneMdp.id = "zone-mdp";
     vider(el("h1", { text: "Administration" }), onglets("comptes"), msg, zoneMdp,
-      el("ul", { class: "comptes" }, lignes), form);
+      el("ul", { class: "comptes" }, lignes), form, formImp);
   }
 
   async function adminFiches() {

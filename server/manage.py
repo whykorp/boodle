@@ -7,6 +7,7 @@
   sudo -u boodle python3 /srv/boodle/server/manage.py desactiver alex
   sudo -u boodle python3 /srv/boodle/server/manage.py activer alex
   sudo -u boodle python3 /srv/boodle/server/manage.py verifier
+  sudo -u boodle python3 /srv/boodle/server/manage.py code     (code de l'assistant d'installation)
 
 Le dossier de données vient de BOODLE_DATA_DIR (par défaut /var/lib/boodle).
 """
@@ -42,9 +43,14 @@ def main():
     for c in ("motdepasse", "desactiver", "activer"):
         sub.add_parser(c).add_argument("username")
     sub.add_parser("verifier")
+    sub.add_parser("code", help="affiche le code de l'assistant de premier lancement")
     args = p.parse_args()
 
     app.init_db()
+    if args.cmd == "code":
+        code = app.code_installation()
+        print(code if code else "Boodle est déjà installé (au moins un compte existe).")
+        return
     with app.db() as c:
         if args.cmd == "ajouter":
             u = args.username.lower()

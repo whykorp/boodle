@@ -7,7 +7,7 @@
 **Le site de révision que ta classe héberge elle-même.**
 Fiches, quiz, flashcards et cartes mentales, au même endroit. Libre, gratuit, sans pub et sans traceur.
 
-[![Version](https://img.shields.io/badge/version-1.0.0-1f5fbf)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.1.0-1f5fbf)](CHANGELOG.md)
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 [![Python ≥ 3.11](https://img.shields.io/badge/python-%E2%89%A5%203.11-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Dépendances : 0](https://img.shields.io/badge/d%C3%A9pendances-0-brightgreen)](server/app.py)
@@ -32,7 +32,8 @@ Pense à un « Moodle » fait par et pour les élèves. Une personne installe Bo
 - **Révision active** : quiz interactifs, flashcards, révision espacée (boîtes de Leitner), mode examen chronométré, points faibles, défi de la semaine avec classement (pseudo facultatif).
 - **Cartes mentales** lisibles, documents **PDF** consultables dans la page, images.
 - **Vie de classe** : annonces en markdown, contrôles avec compte à rebours et fiches à réviser, commentaires, réactions 👍 / 🤯, demandes de fiches.
-- **Panel admin** : comptes, éditeur de fiches en formulaire (ou en JSON) qui publie dans le dépôt git, statistiques anonymes, modération.
+- **Installation guidée** : un script pour le serveur, puis un assistant dans le navigateur au premier lancement.
+- **Panel admin** : comptes (un par un ou en collant une liste), éditeur de fiches en formulaire (ou en JSON) qui publie dans le dépôt git, statistiques anonymes, modération.
 - **Appli installable** (PWA), thème clair/sombre automatique, imprimable, accessible au clavier.
 - **Respect de la vie privée** : comptes nominatifs pour savoir qui peut entrer, mais aucune statistique nominative, aucun service externe. La progression de chacun reste sur son appareil.
 
@@ -69,9 +70,18 @@ exemple-contenu/   un dépôt de fiches d'exemple + le format (MODELE.md)
 
 ## Installer
 
-Voir **[INSTALL.md](INSTALL.md)**. Il faut un serveur Linux avec Python 3.11+, nginx et git. Pas de npm, pas de pip, pas de Docker obligatoire.
+Sur un serveur Debian ou Ubuntu :
 
-Une fois connecté en admin : **Admin › Annonces & contrôles › ⚙️ Site** pour donner un nom à ton site (par exemple « Boodle - BTS SIO ») et choisir comment s'appellent les regroupements de matières (Bloc, UE, Module…).
+```bash
+sudo git clone https://github.com/whykorp/boodle.git /srv/boodle
+sudo /srv/boodle/install.sh
+```
+
+Le script installe tout (services, nginx, fiches) puis te donne un code. Ouvre le site : un assistant crée ton compte admin, nomme le site et peut créer d'un coup les comptes de ta classe. Python 3.11+, nginx et git suffisent : pas de npm, pas de pip, pas de Docker.
+
+<p align="center"><img src="docs/captures/installation.png" alt="Assistant de premier lancement : code d'installation, compte admin, nom du site et comptes des élèves" width="420"></p>
+
+Tous les détails, les options et l'installation à la main : **[INSTALL.md](INSTALL.md)**.
 
 ## Écrire des fiches
 

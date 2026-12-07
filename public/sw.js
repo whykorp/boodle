@@ -1,7 +1,7 @@
 "use strict";
 // Service worker : garde l'interface en cache pour un démarrage rapide.
 // Les données (/api/) ne sont jamais mises en cache.
-const VERSION = "boodle-v1.0.0";
+const VERSION = "boodle-v1.1.0";
 const COQUILLE = ["./", "index.html", "css/style.css", "js/app.js", "favicon.svg", "manifest.json", "icons/icon-192.png"];
 
 self.addEventListener("install", e => {

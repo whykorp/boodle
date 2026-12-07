@@ -540,3 +540,17 @@ textarea { font: inherit; }
 .pied { text-align: center; color: var(--muted); font-size: .85rem; padding: 2rem 1rem 1.5rem; }
 .pied a { color: inherit; }
 @media print { .pied { display: none; } }
+
+/* assistant de premier lancement + import de comptes */
+.form.installation { max-width: 560px; }
+.installation fieldset { border: 1px solid var(--border); border-radius: var(--radius); padding: .4rem 1rem 1rem; margin: 1.1rem 0 0; }
+.installation legend { font-weight: 700; padding: 0 .4rem; color: var(--accent, inherit); }
+.form .aide { text-align: left; margin: -.1rem 0 .35rem; font-size: .88rem; color: var(--muted); }
+.form .deux { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin-top: .5rem; }
+section.form.installation { max-width: 680px; margin: 2rem auto; }
+.comptes-crees code { white-space: nowrap; }
+section.installation ol li { margin: .35rem 0; }
+section.installation .btn { width: auto; }
+.comptes-crees table { margin: .6rem 0; }
+.comptes-crees .boutons { display: flex; gap: .5rem; flex-wrap: wrap; }
+.comptes-crees ul.erreur { margin: .5rem 0; }
