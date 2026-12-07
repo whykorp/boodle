@@ -1,0 +1,32 @@
+{
+  "id": "exemple-bienvenue",
+  "titre": "Bienvenue sur Boodle",
+  "genre": "fiche",
+  "matiere": "Exemple",
+  "prof": "",
+  "chapitre": "1 - Prise en main",
+  "bloc": "",
+  "tags": ["boodle", "aide"],
+  "maj": "2026-12-07",
+  "auteur": "Boodle",
+  "sources": ["Documentation de Boodle"],
+  "blocs": [
+    { "type": "paragraphe", "texte": "Cette fiche d'exemple montre les blocs disponibles. Remplace-la par tes propres fiches." },
+    { "type": "definition", "terme": "Fiche", "texte": "Un fichier `fiche.json` rangé dans `fiches/<matiere>/<id>/`. Les **définitions** remontent en premier dans la recherche." },
+    { "type": "titre", "texte": "Les blocs", "niveau": 2 },
+    { "type": "liste", "ordonnee": false, "items": ["Textes, listes, définitions et encadrés", "Tableaux et code", "Images et PDF", "Quiz, flashcards et cartes mentales"] },
+    { "type": "encadre", "style": "astuce", "titre": "", "texte": "Dans Admin › Fiches, l'éditeur en formulaire publie directement dans le dépôt git." },
+    { "type": "tableau", "entetes": ["Genre", "Suffixe de l'id"], "lignes": [["Quiz", "-quiz"], ["Flashcards", "-flashcards"], ["Carte mentale", "-carte"]] },
+    { "type": "code", "langage": "bash", "texte": "python3 -m json.tool fiches/exemple/bienvenue/fiche.json > /dev/null" },
+    { "type": "flashcards", "titre": "Retiens l'essentiel", "cartes": [
+      { "recto": "Où ranger une fiche ?", "verso": "Dans `fiches/<matiere>/<id>/fiche.json`" },
+      { "recto": "Comment marquer une info qui ne vient pas du cours ?", "verso": "`\"hors_cours\": true` et une `\"source\"`" }
+    ] },
+    { "type": "carte_mentale", "titre": "Boodle", "racine": { "texte": "Boodle", "enfants": [
+      { "texte": "Fiches", "enfants": [{ "texte": "JSON dans git", "enfants": [] }] },
+      { "texte": "Réviser", "enfants": [{ "texte": "Quiz", "enfants": [] }, { "texte": "Flashcards", "enfants": [] }] },
+      { "texte": "Classe", "enfants": [{ "texte": "Annonces", "enfants": [] }, { "texte": "Contrôles", "enfants": [] }] }
+    ] } },
+    { "type": "paragraphe", "hors_cours": true, "source": "Exemple de bloc hors cours", "texte": "Un bloc marqué hors cours s'affiche avec un cadre spécial." }
+  ]
+}

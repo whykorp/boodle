@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Boodle</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="theme-color" content="#3b5bdb">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Boodle">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#contenu">Aller au contenu</a>
+  <header class="topbar">
+    <a class="logo" href="#/">Boodle</a>
+    <form class="search" id="form-recherche" role="search" hidden>
+      <label for="q" class="sr">Rechercher</label>
+      <input id="q" type="search" placeholder="Rechercher une notion, une définition…" autocomplete="off">
+    </form>
+    <div class="actions">
+      <button type="button" id="btn-theme" class="icon" aria-label="Changer de thème" title="Thème">◐</button>
+      <a id="lien-admin" class="link" href="#/admin" hidden>Admin</a>
+      <a id="lien-compte" class="link" href="#/compte" hidden title="Mon compte" aria-label="Mon compte">Compte</a>
+      <button type="button" id="btn-deco" class="link" hidden>Déconnexion</button>
+    </div>
+  </header>
+  <main id="contenu" tabindex="-1">
+    <p class="chargement">Chargement…</p>
+  </main>
+  <footer id="pied" class="pied"></footer>
+  <noscript><p class="notice">Ce site a besoin de JavaScript.</p></noscript>
+</body>
+</html>

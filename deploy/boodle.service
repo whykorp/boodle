@@ -1,0 +1,33 @@
+[Unit]
+Description=Boodle - API
+After=network.target
+
+[Service]
+Type=simple
+User=boodle
+Group=boodle
+WorkingDirectory=/srv/boodle/server
+ExecStart=/usr/bin/python3 /srv/boodle/server/app.py
+Restart=on-failure
+RestartSec=3
+Environment=BOODLE_HOST=127.0.0.1
+Environment=BOODLE_PORT=3000
+Environment=BOODLE_DATA_DIR=/var/lib/boodle
+Environment=BOODLE_CONTENT_DIR=/var/lib/boodle/contenu
+Environment=BOODLE_COOKIE_SECURE=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=HOME=/var/lib/boodle
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/boodle
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=250M
+
+[Install]
+WantedBy=multi-user.target

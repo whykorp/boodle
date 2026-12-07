@@ -1,0 +1,2157 @@
+"use strict";
+(() => {
+  const main = document.getElementById("contenu");
+  const formQ = document.getElementById("form-recherche");
+  const champQ = document.getElementById("q");
+  const btnDeco = document.getElementById("btn-deco");
+  const btnTheme = document.getElementById("btn-theme");
+  const lienAdmin = document.getElementById("lien-admin");
+  const lienCompte = document.getElementById("lien-compte");
+  let moi = null;
+  let cacheFiches = null;
+  // réglages du site (nom, libellé des regroupements), lus sur /api/config
+  const CONFIG = { nom: "Boodle", groupe: "Bloc", groupes: "Blocs", version: "" };
+  const titrer = t => { document.title = t ? `${t} · ${CONFIG.nom}` : CONFIG.nom; };
+  function appliquerConfig(c) {
+    Object.assign(CONFIG, c || {});
+    const logo = document.querySelector(".logo");
+    if (logo) {
+      const [debut, ...reste] = CONFIG.nom.split(/\s+[-–—·]\s+/);
+      logo.replaceChildren(debut, ...(reste.length ? [" ", el("span", { text: reste.join(" ") })] : []));
+    }
+    const pied = document.getElementById("pied");
+    if (pied) pied.replaceChildren("Propulsé par ", el("a", { href: "https://github.com/whykorp/boodle", target: "_blank", rel: "noopener", text: "Boodle" }), CONFIG.version ? " v" + CONFIG.version : "", " · libre et open source");
+  }
+
+  // ---------- utilitaires DOM (jamais d'innerHTML)
+  function el(tag, attrs, ...enfants) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === "class") n.className = v;
+      else if (k === "text") n.textContent = v;
+      else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+      else n.setAttribute(k, v === true ? "" : v);
+    }
+    for (const e of enfants.flat(Infinity)) {
+      if (e === null || e === undefined || e === false) continue;
+      n.append(e instanceof Node ? e : document.createTextNode(String(e)));
+    }
+    return n;
+  }
+
+  // **gras**, *italique* et `code` -> nœuds DOM
+  function inline(texte) {
+    const frag = document.createDocumentFragment();
+    const re = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/g;
+    let last = 0, m;
+    while ((m = re.exec(texte))) {
+      if (m.index > last) frag.append(texte.slice(last, m.index));
+      const t = m[0];
+      if (t.startsWith("`")) frag.append(el("code", { text: t.slice(1, -1) }));
+      else if (t.startsWith("**")) frag.append(el("strong", { text: t.slice(2, -2) }));
+      else frag.append(el("em", { text: t.slice(1, -1) }));
+      last = m.index + t.length;
+    }
+    if (last < texte.length) frag.append(texte.slice(last));
+    return frag;
+  }
+
+  function paragraphes(texte) {
+    return texte.split(/\n{2,}/).map(p => el("p", {}, inline(p)));
+  }
+
+  function vider(...enfants) {
+    main.replaceChildren(...enfants.flat(Infinity).filter(e => e !== null && e !== undefined && e !== false));
+  }
+
+  // ---------- API
+  async function api(chemin, options = {}) {
+    const r = await fetch("api/" + chemin, {
+      credentials: "same-origin",
+      headers: options.body ? { "Content-Type": "application/json" } : {},
+      ...options,
+    });
+    let data = null;
+    try { data = await r.json(); } catch (_) { data = null; }
+    if (r.status === 401 && chemin !== "connexion") {
+      moi = null;
+      cacheFiches = null;
+      allerConnexion();
+      throw new Error("non connecté");
+    }
+    if (!r.ok) throw new Error((data && data.erreur) || "Erreur " + r.status);
+    return data;
+  }
+
+  // ---------- thème
+  const THEMES = ["auto", "clair", "sombre"];
+  function appliquerTheme(t) {
+    if (t === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", t);
+    btnTheme.title = "Thème : " + t;
+    btnTheme.setAttribute("aria-label", "Thème : " + t + " (cliquer pour changer)");
+  }
+  let theme = localStorage.getItem("theme") || "auto";
+  appliquerTheme(theme);
+  btnTheme.addEventListener("click", () => {
+    theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+    localStorage.setItem("theme", theme);
+    appliquerTheme(theme);
+  });
+
+  // ---------- routage par #
+  function route() {
+    const h = location.hash.replace(/^#\/?/, "");
+    const [chemin, qs] = h.split("?");
+    const params = new URLSearchParams(qs || "");
+    const parts = chemin.split("/").filter(Boolean);
+    return { parts, params };
+  }
+
+  let suiteApresConnexion = "#/";
+  function allerConnexion() {
+    if (!location.hash.startsWith("#/connexion")) suiteApresConnexion = location.hash || "#/";
+    location.hash = "#/connexion";
+  }
+
+  async function rendre() {
+    const { parts, params } = route();
+    if (parts[0] === "connexion") return pageConnexion();
+    if (!moi) {
+      try { moi = await api("moi"); } catch (_) { return; }
+    }
+    formQ.hidden = false;
+    btnDeco.hidden = false;
+    lienCompte.hidden = false;
+    lienAdmin.hidden = moi.role !== "admin";
+    try {
+      if (parts[0] === "fiche" && parts[1]) await pageFiche(parts[1], params.get("b"));
+      else if (parts[0] === "compte") pageCompte();
+      else if (parts[0] === "proposer") await pageProposer(params);
+      else if (parts[0] === "examen") await pageExamen(params);
+      else if (parts[0] === "revision") await pageRevision(params);
+      else if (parts[0] === "demandes") await pageDemandes(params);
+      else if (parts[0] === "progression") await pageProgression();
+      else if (parts[0] === "points-faibles") await pagePointsFaibles();
+      else if (parts[0] === "defi") await pageDefi();
+      else if (parts[0] === "controles") await pageControles();
+      else if (parts[0] === "controle" && parts[1]) await pageControle(parts[1]);
+      else if (parts[0] === "admin" && moi.role !== "admin") vider(el("p", { class: "erreur", text: "Réservé aux admins." }));
+      else if (parts[0] === "admin" && parts[1] === "fiche") await pageEditeur(parts[2] || null);
+      else if (parts[0] === "admin") await pageAdmin(parts[1] || "comptes", params);
+      else if (parts[0] === "recherche") await pageRecherche(params.get("q") || "");
+      else await pageAccueil(params);
+      main.querySelectorAll('.onglets [aria-current="page"]').forEach(a => { const t = a.parentElement; t.scrollLeft = a.offsetLeft - t.offsetLeft - (t.clientWidth - a.offsetWidth) / 2; });
+    } catch (e) {
+      if (e.message !== "non connecté") vider(el("p", { class: "erreur", text: e.message }));
+    }
+  }
+
+  // ---------- connexion
+  function pageConnexion() {
+    formQ.hidden = true;
+    btnDeco.hidden = true;
+    lienAdmin.hidden = true;
+    lienCompte.hidden = true;
+    titrer("Connexion");
+    const msg = el("p", { class: "erreur", role: "alert" });
+    const user = el("input", { id: "u", name: "username", autocomplete: "username", required: true, autocapitalize: "none" });
+    const pw = el("input", { id: "p", name: "password", type: "password", autocomplete: "current-password", required: true });
+    const form = el("form", { class: "form" },
+      el("h1", { text: "Connexion" }),
+      el("label", { for: "u", text: "Identifiant" }), user,
+      el("label", { for: "p", text: "Mot de passe" }), pw,
+      el("button", { class: "btn", type: "submit", text: "Se connecter" }), msg);
+    form.addEventListener("submit", async ev => {
+      ev.preventDefault();
+      msg.textContent = "";
+      try {
+        await api("connexion", { method: "POST", body: JSON.stringify({ username: user.value, password: pw.value }) });
+        moi = await api("moi");
+        location.hash = suiteApresConnexion === "#/connexion" ? "#/" : suiteApresConnexion;
+      } catch (e) {
+        msg.textContent = e.message;
+        pw.value = "";
+        pw.focus();
+      }
+    });
+    vider(form);
+    user.focus();
+  }
+
+  btnDeco.addEventListener("click", async () => {
+    try { await api("deconnexion", { method: "POST" }); } catch (_) { /* rien */ }
+    moi = null;
+    cacheFiches = null;
+    location.hash = "#/connexion";
+  });
+
+  // ---------- accueil
+  async function fiches() {
+    if (!cacheFiches) cacheFiches = (await api("fiches")).fiches;
+    return cacheFiches;
+  }
+
+  const NOMS_GENRE = { fiche: "Fiche", quiz: "Quiz", flashcards: "Flashcards", "carte-mentale": "Carte mentale" };
+  const ICONES_GENRE = { fiche: "📄", quiz: "❓", flashcards: "🃏", "carte-mentale": "🧠" };
+  const TEINTES = [212, 152, 28, 280, 350, 190, 48, 250, 120, 0];
+
+  function teinte(nom) {
+    let h = 0;
+    for (const c of nom || "") h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    return TEINTES[h % TEINTES.length];
+  }
+  function colorer(n, nom) {
+    n.style.setProperty("--h", String(teinte(nom)));
+    return n;
+  }
+
+  function grouper(liste, cle) {
+    const m = new Map();
+    for (const f of liste) {
+      const k = f[cle] || "Autre";
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push(f);
+    }
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], "fr", { numeric: true }));
+  }
+
+  function carte(f) {
+    const g = f.genre || "fiche";
+    return colorer(el("li", { class: "carte" },
+      el("a", { href: "#/fiche/" + encodeURIComponent(f.id) },
+        el("span", { class: "carte-icone", "aria-hidden": "true", text: ICONES_GENRE[g] }),
+        el("span", { class: "carte-texte" },
+          el("strong", {}, favoris().has(f.id) ? "⭐ " : "", f.titre),
+          el("small", { text: [NOMS_GENRE[g], f.prof, "maj " + dateFr(f.maj)].filter(Boolean).join(" · ") }),
+          scoreDe(f.id) ? el("span", { class: "record", text: `🏆 ${scoreDe(f.id).meilleur} %` }) : null))), f.matiere);
+  }
+
+  function ongletsBarre(label, items, actif, lien) {
+    return el("nav", { class: "tabs", "aria-label": label },
+      items.map(([cle, nom, nb]) => {
+        const a = el("a", { href: lien(cle), class: cle ? "tab" : "tab tout", "aria-current": cle === actif ? "page" : null },
+          cle ? el("span", { class: "pastille", "aria-hidden": "true" }) : null, nom,
+          nb !== undefined ? el("span", { class: "compte-tab", text: String(nb) }) : null);
+        return cle ? colorer(a, cle) : a;
+      }));
+  }
+
+  async function pageAccueil(params) {
+    titrer("");
+    const vue = params.get("vue") === "bloc" ? "bloc" : "prof";
+    const dim = vue === "bloc" ? "bloc" : "matiere";
+    const m = params.get("m") || "";
+    const p = params.get("p") || "";
+    const genre = params.get("genre") || "";
+    const tag = params.get("tag") || "";
+    const liste = await fiches();
+    const lien = o => {
+      const v = { vue: vue === "bloc" ? "bloc" : "", m, p, genre, tag, ...o };
+      return "#/?" + new URLSearchParams(Object.entries(v).filter(([, x]) => x)).toString();
+    };
+
+    const parDim = grouper(liste, dim);
+    const tabsM = ongletsBarre(vue === "bloc" ? CONFIG.groupes : "Matières",
+      [["", "Tout", liste.length], ...parDim.map(([k, fs]) => [k, k === "Autre" ? (vue === "bloc" ? "Sans " + CONFIG.groupe.toLowerCase() : "Autre") : k, fs.length])],
+      m, k => lien({ m: k, p: "", tag: "" }));
+
+    let dansM = m ? liste.filter(f => (f[dim] || "Autre") === m) : liste;
+    let tabsP = null;
+    if (m && vue === "prof") {
+      const profs = grouper(dansM.filter(f => f.prof), "prof");
+      if (profs.length > 1 || (profs.length === 1 && dansM.some(f => !f.prof))) {
+        tabsP = ongletsBarre("Profs", [["", "Tous les profs"], ...profs.map(([k, fs]) => [k, k, fs.length])], p, k => lien({ p: k }));
+        tabsP.classList.add("sous");
+      }
+      if (p) dansM = dansM.filter(f => f.prof === p);
+    }
+
+    const compteG = g => dansM.filter(f => (f.genre || "fiche") === g).length;
+    const genres = el("div", { class: "seg", role: "group", "aria-label": "Type" },
+      [["", "Tout"], ...Object.entries(NOMS_GENRE)].filter(([g]) => !g || compteG(g))
+        .map(([g, n]) => el("button", { type: "button", "aria-pressed": String(g === genre), onclick: () => { location.hash = lien({ genre: g }); } },
+          g ? ICONES_GENRE[g] + " " : "", n)));
+
+    const tagsDispo = [...new Set(dansM.flatMap(f => f.tags))].sort((a, b) => a.localeCompare(b, "fr"));
+    const filtreTags = tagsDispo.length ? el("details", { class: "filtre-tags", open: tag ? true : null },
+      el("summary", { text: tag ? `Étiquette : ${tag}` : `Étiquettes (${tagsDispo.length})` }),
+      el("div", { class: "tags" }, tagsDispo.map(t =>
+        el("a", { class: "tag", href: lien({ tag: t === tag ? "" : t }), "aria-current": t === tag ? "true" : null, text: t })))) : null;
+
+    const filtrees = dansM.filter(f => (!genre || (f.genre || "fiche") === genre) && (!tag || f.tags.includes(tag)));
+    const sections = [];
+    if (!filtrees.length) sections.push(el("p", { class: "vide", text: "Aucune fiche ici pour l'instant." }));
+    else if (!m) {
+      if (!genre && !tag) {
+        const favs = favoris();
+        const mesFavs = liste.filter(f => favs.has(f.id));
+        if (mesFavs.length) sections.push(el("section", { class: "groupe" }, el("h2", { text: "⭐ Mes favoris" }), el("ul", { class: "cartes" }, mesFavs.map(carte))));
+        const limite = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
+        const nouv = liste.filter(f => f.maj >= limite).sort((a, b) => b.maj.localeCompare(a.maj)).slice(0, 6);
+        if (nouv.length && nouv.length < liste.length) sections.push(el("section", { class: "groupe" }, el("h2", { text: "🆕 Nouveautés de la semaine" }), el("ul", { class: "cartes" }, nouv.map(carte))));
+      }
+      for (const [k, fs] of grouper(filtrees, dim)) {
+        sections.push(colorer(el("section", { class: "groupe" },
+          el("h2", {}, el("span", { class: "pastille", "aria-hidden": "true" }), el("a", { href: lien({ m: k }), text: k }),
+            el("span", { class: "compte-tab", text: String(fs.length) })),
+          el("ul", { class: "cartes" }, fs.sort(parChapitre).slice(0, 6).map(carte)),
+          fs.length > 6 ? el("a", { class: "voir-tout", href: lien({ m: k }), text: `Voir les ${fs.length} →` }) : null), k));
+      }
+    } else {
+      for (const [chap, fs] of grouper(filtrees, "chapitre")) {
+        sections.push(el("section", { class: "groupe" },
+          el("h3", { text: chap === "Autre" ? "Divers" : chap }),
+          el("ul", { class: "cartes" }, fs.sort(parChapitre).map(carte))));
+      }
+    }
+
+    const nb = g => liste.filter(f => (f.genre || "fiche") === g).length;
+    const hero = el("section", { class: "hero" },
+      el("h1", {}, "Salut ", el("span", { class: "accent", text: moi.nom.split(" ")[0] }), " 👋"),
+      el("p", { text: "Toutes les fiches de la classe, au même endroit." }),
+      el("div", { class: "hero-actions" },
+        (() => {
+          const a = el("a", { class: "hero-btn", href: "#/revision", text: "🔁 Révision du jour" });
+          nbCartesDuJour().then(n => { if (n) a.textContent = `🔁 Révision du jour (${n})`; });
+          return a;
+        })(),
+        el("a", { class: "hero-btn", href: "#/examen", text: "🎯 Mode examen" }),
+        el("a", { class: "hero-btn", href: "#/defi", text: "🏆 Défi de la semaine" }),
+        el("a", { class: "hero-btn discret", href: "#/progression" }, (() => { const s = serie(); return s ? `🔥 ${s} j · Ma progression` : "📊 Ma progression"; })()),
+        (() => { const n = Object.keys(local.lire("ratees", {})).length; return n ? el("a", { class: "hero-btn discret", href: "#/points-faibles", text: `🩹 Points faibles (${n})` }) : null; })(),
+        el("a", { class: "hero-btn discret", href: "#/proposer", text: "✚ Proposer" }),
+        el("a", { class: "hero-btn discret", href: "#/demandes", text: "Mes demandes" })),
+      el("div", { class: "stats" }, Object.keys(NOMS_GENRE).filter(nb).map(g =>
+        el("a", { class: "stat", href: lien({ genre: g, m: "", p: "" }) }, el("strong", { text: String(nb(g)) }), " ", ICONES_GENRE[g] + " " + NOMS_GENRE[g]))));
+
+    const bascule = el("a", { class: "lien-vue", href: "#/?" + (vue === "bloc" ? "" : "vue=bloc"), text: vue === "bloc" ? "Voir par matière" : "Voir par " + CONFIG.groupe.toLowerCase() });
+    const raccourcis = m && vue === "prof" ? el("div", { class: "raccourcis" },
+      el("a", { class: "btn secondaire petit", href: "#/revision?m=" + encodeURIComponent(m), text: `🔁 Réviser ${m}` }),
+      el("a", { class: "btn secondaire petit", href: "#/examen?m=" + encodeURIComponent(m), text: `🎯 Examen ${m}` })) : null;
+    const regl = m ? null : await reglages();
+    vider(regl ? bandeauxAnnonces(regl) : null, m ? null : hero, regl ? prochainsControles(regl) : null, tabsM, tabsP, raccourcis,
+      el("div", { class: "barre-vues" }, genres, filtreTags, bascule), sections);
+    main.querySelectorAll('.tabs [aria-current="page"]').forEach(a => { const t = a.parentElement; t.scrollLeft = a.offsetLeft - t.offsetLeft - (t.clientWidth - a.offsetWidth) / 2; });
+    window.scrollTo(0, 0);
+  }
+
+  function parChapitre(a, b) {
+    return (a.chapitre + a.titre).localeCompare(b.chapitre + b.titre, "fr", { numeric: true });
+  }
+
+  function dateFr(iso) {
+    const [a, mo, j] = (iso || "").split("-");
+    return j ? `${j}/${mo}/${a}` : iso;
+  }
+
+  // ---------- recherche
+  let minuteur = null;
+  champQ.addEventListener("input", () => {
+    clearTimeout(minuteur);
+    minuteur = setTimeout(() => {
+      const q = champQ.value.trim();
+      if (q.length >= 2) location.replace("#/recherche?q=" + encodeURIComponent(q));
+    }, 250);
+  });
+  formQ.addEventListener("submit", ev => {
+    ev.preventDefault();
+    const q = champQ.value.trim();
+    if (q) location.hash = "#/recherche?q=" + encodeURIComponent(q);
+  });
+
+  async function pageRecherche(q) {
+    titrer("Recherche");
+    if (champQ.value !== q && document.activeElement !== champQ) champQ.value = q;
+    const { resultats } = await api("recherche?q=" + encodeURIComponent(q));
+    const liste = el("ul", { class: "resultats" }, resultats.map(r =>
+      el("li", {}, el("a", { href: `#/fiche/${encodeURIComponent(r.id)}${r.bloc !== null ? "?b=" + r.bloc : ""}` },
+        el("strong", { text: r.titre }),
+        r.definition ? el("span", { class: "badge def", text: "définition" }) : null,
+        el("div", { class: "extrait" }, inline(r.extrait || [r.matiere, r.prof].filter(Boolean).join(" · ")))))));
+    vider(el("h1", { text: `Recherche : « ${q} »` }),
+      el("p", { class: "vide", "aria-live": "polite", text: resultats.length ? `${resultats.length} résultat(s)` : "Aucun résultat." }),
+      liste);
+  }
+
+  // ---------- blocs interactifs
+  function norm(s) {
+    return (s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  }
+
+  function bonneReponse(q) {
+    if (!q.choix) return null;
+    if (Number.isInteger(q.bonne) && q.bonne >= 0 && q.bonne < q.choix.length) return q.bonne;
+    const r = norm(q.reponse), ch = q.choix.map(norm);
+    let idx = ch.findIndex(c => c === r);
+    if (idx < 0) {
+      const debut = ch.map((c, i) => [c, i]).filter(([c]) => c && r.startsWith(c)).sort((a, b) => b[0].length - a[0].length);
+      if (debut.length) idx = debut[0][1];
+    }
+    if (idx < 0) {
+      const motsR = new Set(r.split(" ").filter(w => w.length > 1));
+      const scores = ch.map(c => {
+        const mots = c.split(" ").filter(w => w.length > 1);
+        return mots.length ? mots.filter(w => motsR.has(w)).length / mots.length : 0;
+      });
+      const tri = scores.map((s, i) => [s, i]).sort((a, b) => b[0] - a[0]);
+      if (tri[0][0] >= 0.5 && (tri.length < 2 || tri[0][0] - tri[1][0] >= 0.2)) idx = tri[0][1];
+    }
+    return idx >= 0 ? idx : null;
+  }
+
+  function melanger(t) {
+    const a = t.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function versionImprimee(titre, items) {
+    return el("div", { class: "imprime" }, el("h3", { text: titre }),
+      el("ol", {}, items.map(([q, r]) => el("li", {}, el("div", {}, inline(q)), el("div", { class: "rep" }, inline(r))))));
+  }
+
+  function rendreQuiz(b, fiche) {
+    const zone = el("div", { class: "quiz-zone" });
+    const racine = el("section", { class: "quiz" },
+      el("div", { class: "jeu-entete" }, el("h2", { text: "❓ Quiz" }), el("span", { class: "vide", text: `${b.questions.length} question(s)` })),
+      zone, versionImprimee("Quiz", b.questions.map(q => [q.question + (q.choix ? " (" + q.choix.join(" / ") + ")" : ""), q.reponse])));
+    let ordre, i, score, erreurs;
+
+    const demarrer = questions => {
+      ordre = questions; i = 0; score = 0; erreurs = [];
+      question();
+    };
+    const progression = () => {
+      const p = el("div", { class: "progression", role: "progressbar", "aria-label": "Progression", "aria-valuemin": "0", "aria-valuemax": String(ordre.length), "aria-valuenow": String(i) });
+      const r = el("span", { class: "rempli" });
+      r.style.width = (100 * i / ordre.length) + "%";
+      p.append(r);
+      return p;
+    };
+
+    const suivant = (juste, q) => {
+      suivreQuestion(q, juste, q.fiche_id || (fiche && fiche.id), q.fiche_titre || (fiche && fiche.titre));
+      if (juste) score++; else erreurs.push(q);
+      i++;
+      if (i < ordre.length) question(); else fin();
+    };
+
+    function question() {
+      const q = ordre[i];
+      const idx = bonneReponse(q);
+      const retour = el("div", { class: "retour", "aria-live": "polite" });
+      const actions = el("div", { class: "jeu-actions" });
+      const corps = [el("div", { class: "jeu-info" }, el("span", { text: `Question ${i + 1} / ${ordre.length}` }), el("span", { text: `Score : ${score}` })),
+        progression(), el("p", { class: "question" }, inline(q.question))];
+      const montrer = (juste) => {
+        retour.replaceChildren(el("div", { class: "explication " + (juste === true ? "bien" : juste === false ? "mal" : "") },
+          el("strong", { text: juste === true ? "✓ Bonne réponse" : juste === false ? "✗ Raté" : "Réponse" }), el("p", {}, inline(q.reponse))));
+      };
+      if (q.choix) {
+        const boutons = q.choix.map((c, k) => el("button", { type: "button", class: "choix-btn" },
+          el("span", { class: "lettre", text: String.fromCharCode(65 + k) }), el("span", {}, inline(c))));
+        boutons.forEach((btn, k) => btn.addEventListener("click", () => {
+          boutons.forEach(x => { x.disabled = true; });
+          if (idx !== null) {
+            boutons[idx].classList.add("bon");
+            if (k !== idx) btn.classList.add("faux");
+            montrer(k === idx);
+            const btnS = el("button", { type: "button", class: "btn", text: i + 1 < ordre.length ? "Question suivante →" : "Voir mon score", onclick: () => suivant(k === idx, q) });
+            actions.replaceChildren(btnS);
+            btnS.focus();
+          } else {
+            btn.classList.add("choisi");
+            montrer(null);
+            autoEval();
+          }
+        }));
+        corps.push(el("div", { class: "choix-liste" }, boutons));
+      } else {
+        const voir = el("button", { type: "button", class: "btn", text: "Afficher la réponse", onclick: () => { montrer(null); autoEval(); } });
+        actions.append(voir);
+      }
+      function autoEval() {
+        const oui = el("button", { type: "button", class: "btn bien", text: "✓ J'avais bon", onclick: () => suivant(true, q) });
+        actions.replaceChildren(el("span", { class: "vide", text: "Tu avais bon ?" }), oui,
+          el("button", { type: "button", class: "btn mal", text: "✗ Raté", onclick: () => suivant(false, q) }));
+        oui.focus();
+      }
+      zone.replaceChildren(el("div", { class: "jeu-carte" }, corps, retour, actions));
+    }
+
+    function fin() {
+      envoyerStats();
+      const pct = Math.round(100 * score / ordre.length);
+      if (fiche && ordre.length === b.questions.length) noterScore(fiche.id, score, ordre.length);
+      const record = fiche ? scoreDe(fiche.id) : null;
+      const msg = pct === 100 ? "Parfait, rien à redire 🏆" : pct >= 75 ? "Très bien, presque tout bon 💪" : pct >= 50 ? "Pas mal, encore un petit effort 👍" : "À retravailler, tu vas y arriver 📚";
+      const anneau = el("div", { class: "anneau", role: "img", "aria-label": `Score ${score} sur ${ordre.length}` }, el("span", { text: `${score}/${ordre.length}` }));
+      anneau.style.setProperty("--p", String(pct));
+      zone.replaceChildren(el("div", { class: "jeu-carte fin" }, anneau, el("p", { class: "question", text: msg }),
+        record ? el("p", { class: "vide", text: `🏆 Ton meilleur score : ${record.meilleur} %` }) : null,
+        el("div", { class: "jeu-actions" },
+          erreurs.length ? el("button", { type: "button", class: "btn", text: `Revoir mes ${erreurs.length} erreur(s)`, onclick: () => demarrer(erreurs.slice()) }) : null,
+          el("button", { type: "button", class: "btn secondaire", text: "Recommencer (mélangé)", onclick: () => demarrer(melanger(b.questions)) }))));
+    }
+
+    const accueil = () => zone.replaceChildren(el("div", { class: "jeu-carte depart" },
+      el("p", { class: "question", text: "Prêt à tester tes connaissances ?" }),
+      el("div", { class: "jeu-actions" },
+        el("button", { type: "button", class: "btn", text: "Commencer", onclick: () => demarrer(b.questions.slice()) }),
+        el("button", { type: "button", class: "btn secondaire", text: "Ordre mélangé", onclick: () => demarrer(melanger(b.questions)) }))));
+    accueil();
+    return racine;
+  }
+
+  async function cleCarte(id, recto) {
+    const h = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(id + "|" + recto));
+    return [...new Uint8Array(h)].slice(0, 8).map(x => x.toString(16).padStart(2, "0")).join("");
+  }
+
+  function rendreFlashcards(b, fiche) {
+    const zone = el("div", { class: "flash-zone" });
+    const racine = el("section", { class: "flashcards" },
+      el("div", { class: "jeu-entete" }, el("h2", { text: "🃏 " + (b.titre || "Flashcards") }), el("span", { class: "vide", text: `${b.cartes.length} carte(s)` })),
+      zone, versionImprimee(b.titre || "Flashcards", b.cartes.map(k => [k.recto, k.verso])));
+    let paquet, i, sues, revoir;
+
+    const demarrer = cartes => { paquet = cartes; i = 0; sues = 0; revoir = []; montrer(); };
+
+    function montrer() {
+      if (i >= paquet.length) return fin();
+      const k = paquet[i];
+      const carteEl = el("button", { type: "button", class: "flip", "aria-pressed": "false", "aria-label": "Carte : touche pour retourner" },
+        el("span", { class: "flip-int" },
+          el("span", { class: "face recto" }, el("small", { text: "Question" }), el("span", { class: "face-texte" }, inline(k.recto))),
+          el("span", { class: "face verso" }, el("small", { text: "Réponse" }), el("span", { class: "face-texte" }, inline(k.verso)))));
+      const retourner = () => carteEl.setAttribute("aria-pressed", String(carteEl.getAttribute("aria-pressed") !== "true"));
+      carteEl.addEventListener("click", retourner);
+      const noter = su => {
+        if (fiche && window.crypto && crypto.subtle) cleCarte(fiche.id, k.recto).then(c => noterCarte(c, su)).catch(() => {});
+        noterActivite();
+        if (su) sues++; else revoir.push(k);
+        i++; montrer();
+      };
+      const p = el("div", { class: "progression", role: "progressbar", "aria-label": "Progression", "aria-valuemin": "0", "aria-valuemax": String(paquet.length), "aria-valuenow": String(i) });
+      const r = el("span", { class: "rempli" }); r.style.width = (100 * i / paquet.length) + "%"; p.append(r);
+      const cont = el("div", { class: "jeu-carte", tabindex: "-1" },
+        el("div", { class: "jeu-info" }, el("span", { text: `Carte ${i + 1} / ${paquet.length}` }), el("span", { text: `✓ ${sues} · ↺ ${revoir.length}` })),
+        p, carteEl,
+        el("div", { class: "jeu-actions" },
+          el("button", { type: "button", class: "btn mal", text: "↺ À revoir", onclick: () => noter(false) }),
+          el("button", { type: "button", class: "btn bien", text: "✓ Je savais", onclick: () => noter(true) })),
+        el("p", { class: "aide", text: "Espace : retourner · ← à revoir · → je savais" }));
+      cont.addEventListener("keydown", e => {
+        if (e.key === "ArrowRight") { e.preventDefault(); noter(true); }
+        else if (e.key === "ArrowLeft") { e.preventDefault(); noter(false); }
+      });
+      zone.replaceChildren(cont);
+      if (racine.isConnected && i > 0) carteEl.focus({ preventScroll: true });
+    }
+
+    function fin() {
+      const pct = Math.round(100 * sues / paquet.length);
+      if (fiche && paquet.length === b.cartes.length) noterScore(fiche.id, sues, paquet.length);
+      const anneau = el("div", { class: "anneau", role: "img", "aria-label": `${sues} sur ${paquet.length} sues` }, el("span", { text: `${sues}/${paquet.length}` }));
+      anneau.style.setProperty("--p", String(pct));
+      zone.replaceChildren(el("div", { class: "jeu-carte fin" }, anneau,
+        el("p", { class: "question", text: revoir.length ? `${revoir.length} carte(s) à revoir` : "Tout est su, bravo 🎉" }),
+        el("div", { class: "jeu-actions" },
+          revoir.length ? el("button", { type: "button", class: "btn", text: "Revoir celles-là", onclick: () => demarrer(melanger(revoir)) }) : null,
+          el("button", { type: "button", class: "btn secondaire", text: "Tout recommencer", onclick: () => demarrer(melanger(b.cartes)) }))));
+    }
+
+    zone.replaceChildren(el("div", { class: "jeu-carte depart" },
+      el("p", { class: "question", text: "Retourne chaque carte, puis dis si tu savais." }),
+      el("div", { class: "jeu-actions" },
+        el("button", { type: "button", class: "btn", text: "Commencer", onclick: () => demarrer(b.cartes.slice()) }),
+        el("button", { type: "button", class: "btn secondaire", text: "Mélanger", onclick: () => demarrer(melanger(b.cartes)) }))));
+    return racine;
+  }
+
+  // carte mentale : nœuds HTML placés en absolu + liaisons SVG courbes
+  const SVGNS = "http://www.w3.org/2000/svg";
+  const COULEURS_BRANCHES = [212, 152, 28, 280, 350, 190, 48, 250];
+
+  function rendreCarteMentale(b) {
+    const plan = el("div", { class: "mm-plan" });
+    const scene = el("div", { class: "mm-scene" }, plan);
+    const svg = document.createElementNS(SVGNS, "svg");
+    svg.setAttribute("class", "mm-liens");
+    svg.setAttribute("aria-hidden", "true");
+    plan.append(svg);
+    const noeuds = [];
+    const creer = (n, prof, hue, parent) => {
+      const d = el("div", { class: `mm-noeud niv${Math.min(prof, 3)}` }, inline(n.texte));
+      if (hue !== null) d.style.setProperty("--h", String(hue));
+      plan.append(d);
+      const o = { n, d, prof, hue, parent, enfants: [] };
+      noeuds.push(o);
+      o.enfants = n.enfants.map((e, k) => creer(e, prof + 1, prof === 0 ? COULEURS_BRANCHES[k % COULEURS_BRANCHES.length] : hue, o));
+      return o;
+    };
+    const racineN = creer(b.racine, 0, null, null);
+
+    const texte = n => el("li", {}, inline(n.texte), n.enfants.length ? el("ul", {}, n.enfants.map(texte)) : null);
+    const section = el("section", { class: "carte-mentale" },
+      el("div", { class: "jeu-entete" }, el("h2", { text: "🧠 " + (b.titre || "Carte mentale") })),
+      scene,
+      el("details", { class: "mm-texte" }, el("summary", { text: "Version texte" }), el("ul", {}, texte(b.racine))));
+
+    const GX = 46, GY = 14;
+    function disposer() {
+      if (!section.isConnected) return;
+      for (const o of noeuds) { o.w = o.d.offsetWidth; o.h = o.d.offsetHeight; }
+      const hauteur = o => {
+        if (!o.enfants.length) return (o.H = o.h);
+        const s = o.enfants.reduce((t, e) => t + hauteur(e), 0) + GY * (o.enfants.length - 1);
+        return (o.H = Math.max(o.h, s));
+      };
+      const enf = racineN.enfants;
+      enf.forEach(hauteur);
+      // répartition gauche / droite équilibrée
+      const droite = [], gauche = [];
+      let hd = 0, hg = 0;
+      const unCote = scene.clientWidth < 640;
+      enf.forEach(e => { if (unCote || hd <= hg) { droite.push(e); hd += e.H + GY; } else { gauche.push(e); hg += e.H + GY; } });
+      const largeurNiv = {};
+      for (const o of noeuds) largeurNiv[o.prof] = Math.max(largeurNiv[o.prof] || 0, o.w);
+      const placer = (o, x, yHaut, sens) => {
+        o.y = yHaut + o.H / 2 - o.h / 2;
+        o.x = sens > 0 ? x : x - o.w;
+        o.sens = sens;
+        let y = yHaut + (o.H - (o.enfants.reduce((t, e) => t + e.H, 0) + GY * Math.max(0, o.enfants.length - 1))) / 2;
+        const xe = sens > 0 ? x + largeurNiv[o.prof] + GX : x - largeurNiv[o.prof] - GX;
+        for (const e of o.enfants) { placer(e, xe, y, sens); y += e.H + GY; }
+      };
+      const totD = droite.reduce((t, e) => t + e.H, 0) + GY * Math.max(0, droite.length - 1);
+      const totG = gauche.reduce((t, e) => t + e.H, 0) + GY * Math.max(0, gauche.length - 1);
+      const H = Math.max(totD, totG, racineN.h);
+      racineN.x = 0; racineN.y = H / 2 - racineN.h / 2;
+      let y = (H - totD) / 2;
+      for (const e of droite) { placer(e, racineN.w + GX + 10, y, 1); y += e.H + GY; }
+      y = (H - totG) / 2;
+      for (const e of gauche) { placer(e, -GX - 10, y, -1); y += e.H + GY; }
+      const minX = Math.min(...noeuds.map(o => o.x)), maxX = Math.max(...noeuds.map(o => o.x + o.w));
+      const pad = 12, W = maxX - minX + 2 * pad, HT = H + 2 * pad;
+      for (const o of noeuds) {
+        o.x += pad - minX; o.y += pad;
+        o.d.style.transform = `translate(${o.x}px, ${o.y}px)`;
+      }
+      plan.style.width = W + "px"; plan.style.height = HT + "px";
+      svg.setAttribute("width", W); svg.setAttribute("height", HT);
+      svg.setAttribute("viewBox", `0 0 ${W} ${HT}`);
+      svg.replaceChildren(...noeuds.filter(o => o.parent).map(o => {
+        const p = o.parent;
+        const x1 = o.sens > 0 ? p.x + p.w : p.x, y1 = p.y + p.h / 2;
+        const x2 = o.sens > 0 ? o.x : o.x + o.w, y2 = o.y + o.h / 2;
+        const mx = (x1 + x2) / 2;
+        const path = document.createElementNS(SVGNS, "path");
+        path.setAttribute("d", `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`);
+        path.setAttribute("class", "mm-lien niv" + Math.min(o.prof, 3));
+        path.style.setProperty("--h", String(o.hue));
+        return path;
+      }));
+      const dispo = scene.clientWidth;
+      const echelle = W > dispo ? Math.max(0.6, dispo / W) : 1;
+      plan.style.transform = echelle < 1 ? `scale(${echelle})` : "";
+      scene.style.height = (HT * echelle) + "px";
+      scene.classList.toggle("defile", W * echelle > dispo + 1);
+    }
+    const observer = new ResizeObserver(() => disposer());
+    requestAnimationFrame(() => { disposer(); observer.observe(scene); });
+    return section;
+  }
+
+  // ---------- fiche
+  function rendreBloc(b, fiche) {
+    switch (b.type) {
+      case "titre": return el(b.niveau === 3 ? "h3" : "h2", {}, inline(b.texte));
+      case "paragraphe": return el("div", {}, paragraphes(b.texte));
+      case "liste": return el(b.ordonnee ? "ol" : "ul", {}, b.items.map(i => el("li", {}, inline(i))));
+      case "definition": return el("div", { class: "definition" }, el("strong", {}, inline(b.terme)), paragraphes(b.texte));
+      case "encadre": {
+        const noms = { astuce: "Astuce", attention: "Attention", info: "Info", note: "Note", definition: "Définition", resume: "Résumé" };
+        return el("aside", { class: "encadre " + b.style }, el("strong", { text: b.titre || noms[b.style] }), paragraphes(b.texte));
+      }
+      case "tableau": return el("div", { class: "table-wrap" }, el("table", {},
+        el("thead", {}, el("tr", {}, b.entetes.map(h => el("th", { scope: "col" }, inline(h))))),
+        el("tbody", {}, b.lignes.map(l => el("tr", {}, l.map(c => el("td", {}, inline(c))))))));
+      case "code": return el("pre", {}, el("code", { "data-lang": b.langage || null, text: b.texte }));
+      case "image": return el("figure", {},
+        el("img", { src: `api/medias/${encodeURIComponent(fiche.id)}/${encodeURIComponent(b.fichier)}`, alt: b.alt, loading: "lazy" }),
+        b.legende ? el("figcaption", { text: b.legende }) : null);
+      case "pdf": return rendrePdf(b, fiche);
+      case "quiz": return rendreQuiz(b, fiche);
+      case "flashcards": return rendreFlashcards(b, fiche);
+      case "carte_mentale": return rendreCarteMentale(b);
+      default: return null;
+    }
+  }
+
+  function taille(o) {
+    return o >= 1048576 ? (o / 1048576).toFixed(1).replace(".", ",") + " Mo" : Math.max(1, Math.round(o / 1024)) + " Ko";
+  }
+  function rendrePdf(b, fiche) {
+    const url = `api/medias/${encodeURIComponent(fiche.id)}/${encodeURIComponent(b.fichier)}`;
+    const zone = el("div", { class: "pdf-zone" });
+    const lisible = navigator.pdfViewerEnabled !== false;
+    const btnLire = lisible ? el("button", { type: "button", class: "btn petit", "aria-expanded": "false", text: "👁️ Lire ici" }) : null;
+    if (btnLire) btnLire.addEventListener("click", () => {
+      const ouvert = btnLire.getAttribute("aria-expanded") === "true";
+      btnLire.setAttribute("aria-expanded", String(!ouvert));
+      btnLire.textContent = ouvert ? "👁️ Lire ici" : "✕ Fermer";
+      zone.replaceChildren(...(ouvert ? [] : [el("iframe", { class: "pdf-vue", src: url, title: b.titre, loading: "lazy" })]));
+    });
+    return el("figure", { class: "pdf" },
+      el("div", { class: "pdf-tete" },
+        el("span", { class: "pdf-icone", "aria-hidden": "true", text: "📄" }),
+        el("div", { class: "pdf-texte" }, el("strong", {}, inline(b.titre)),
+          el("small", { class: "vide", text: ["PDF", b.taille ? taille(b.taille) : null].filter(Boolean).join(" · ") }),
+          b.legende ? el("figcaption", {}, inline(b.legende)) : null),
+        el("div", { class: "pdf-actions" }, btnLire,
+          el("a", { class: "btn secondaire petit", href: url, target: "_blank", rel: "noopener", text: "↗ Ouvrir" }),
+          el("a", { class: "btn secondaire petit", href: url + "?dl=1", download: b.fichier, text: "⬇️ Télécharger" }))),
+      zone);
+  }
+
+  function contenuFiche(f) {
+    return f.blocs.map((b, i) => {
+      let n = rendreBloc(b, f);
+      if (!n) return null;
+      if (b.hors_cours) {
+        n = el("div", { class: "hors-cours" },
+          el("span", { class: "etiquette", text: "Hors cours" + (b.source ? " · " + b.source : "") }), n);
+      }
+      return el("div", { class: "bloc", id: "b" + i }, n);
+    });
+  }
+
+  async function pageFiche(id, bloc) {
+    const f = await api("fiches/" + encodeURIComponent(id));
+    titrer(f.titre);
+    noterLecture(f.id);
+    const liste = await fiches().catch(() => []);
+    const contenu = contenuFiche(f);
+    const copier = el("button", { type: "button", class: "btn secondaire", text: "Copier le lien" });
+    copier.addEventListener("click", async () => {
+      const url = location.href.split("?")[0].split("#")[0] + "#/fiche/" + encodeURIComponent(f.id);
+      try { await navigator.clipboard.writeText(url); copier.textContent = "Lien copié ✓"; }
+      catch (_) { copier.textContent = url; }
+    });
+    const g = f.genre || "fiche";
+    const lienM = "#/?m=" + encodeURIComponent(f.matiere);
+    vider(el("article", { class: "fiche" },
+      colorer(el("header", { class: "fiche-entete" },
+        el("div", { class: "fil" }, el("a", { href: "#/", text: "Fiches" }), " › ", el("a", { href: lienM, text: f.matiere }),
+          f.prof ? [" › ", el("a", { href: lienM + "&p=" + encodeURIComponent(f.prof), text: f.prof })] : null,
+          f.chapitre ? " › " + f.chapitre : null),
+        el("span", { class: "genre-etiquette", text: ICONES_GENRE[g] + " " + NOMS_GENRE[g] }),
+        el("h1", { text: f.titre }),
+        el("div", { class: "meta" }, `Mise à jour le ${dateFr(f.maj)}`, f.auteur ? ` · par ${f.auteur}` : "",
+          f.tags.slice(0, 6).map(t => el("a", { class: "tag", href: lienM + "&tag=" + encodeURIComponent(t), text: t })))), f.matiere),
+      el("div", { class: "outils" },
+        el("button", { type: "button", class: "btn secondaire", text: "Imprimer / PDF", onclick: () => window.print() }),
+        copier,
+        (() => {
+          const etoile = el("button", { type: "button", class: "btn secondaire", "aria-pressed": String(favoris().has(f.id)) });
+          const maj = () => { etoile.textContent = favoris().has(f.id) ? "⭐ En favori" : "☆ Ajouter aux favoris"; etoile.setAttribute("aria-pressed", String(favoris().has(f.id))); };
+          etoile.addEventListener("click", () => { basculerFavori(f.id); maj(); });
+          maj();
+          return etoile;
+        })(),
+        el("a", { class: "btn secondaire", href: "#/proposer?type=correction&fiche=" + encodeURIComponent(f.id), text: "⚑ Signaler une erreur" }),
+        moi && moi.role === "admin" ? el("a", { class: "btn secondaire", href: "#/admin/fiche/" + encodeURIComponent(f.id), text: "Modifier" }) : null),
+      contenu,
+      f.sources.length ? el("section", { class: "sources" }, el("strong", { text: "Sources" }),
+        el("ul", {}, f.sources.map(s => el("li", { text: s })))) : null,
+      boutonsReactions(f),
+      fichesLiees(f, liste),
+      sectionCommentaires(f)));
+    if (bloc !== null) {
+      const cible = document.getElementById("b" + bloc);
+      if (cible) {
+        cible.scrollIntoView({ block: "start" });
+        cible.classList.add("cible");
+        return;
+      }
+    }
+    window.scrollTo(0, 0);
+    main.focus({ preventScroll: true });
+  }
+
+
+  // ---------- stockage local (favoris, scores) : rien n'est envoyé au serveur
+  const local = {
+    lire(cle, defaut) { try { return JSON.parse(localStorage.getItem(cle)) ?? defaut; } catch (_) { return defaut; } },
+    ecrire(cle, v) { try { localStorage.setItem(cle, JSON.stringify(v)); } catch (_) { /* plein ou bloqué */ } },
+  };
+  const favoris = () => new Set(local.lire("favoris", []));
+  function basculerFavori(id) {
+    const f = favoris();
+    if (f.has(id)) f.delete(id); else f.add(id);
+    local.ecrire("favoris", [...f]);
+    return f.has(id);
+  }
+  function noterScore(id, score, total) {
+    const s = local.lire("scores", {});
+    const pct = Math.round(100 * score / total);
+    s[id] = { meilleur: Math.max(pct, (s[id] && s[id].meilleur) || 0), dernier: pct };
+    local.ecrire("scores", s);
+  }
+  const scoreDe = id => (local.lire("scores", {})[id] || null);
+
+  function depuis(ts) {
+    const s = Math.floor(Date.now() / 1000) - ts;
+    if (s < 60) return "à l'instant";
+    if (s < 3600) return `il y a ${Math.floor(s / 60)} min`;
+    if (s < 86400) return `il y a ${Math.floor(s / 3600)} h`;
+    if (s < 7 * 86400) return `il y a ${Math.floor(s / 86400)} j`;
+    return new Date(ts * 1000).toLocaleDateString("fr-FR");
+  }
+
+  // ---------- commentaires
+  function sectionCommentaires(f) {
+    const liste = el("ul", { class: "coms" });
+    const msg = el("p", { class: "erreur", role: "alert" });
+    const zone = el("textarea", { id: "com", maxlength: "1000", rows: "3", placeholder: "Une question, une remarque, un merci…" });
+    const compteur = el("span", { class: "vide", text: "0 / 1000" });
+    zone.addEventListener("input", () => { compteur.textContent = `${zone.value.length} / 1000`; });
+    const titre = el("h2", { text: "💬 Commentaires" });
+    async function charger() {
+      const { commentaires } = await api(`fiches/${encodeURIComponent(f.id)}/commentaires`);
+      titre.textContent = `💬 Commentaires (${commentaires.length})`;
+      liste.replaceChildren(...(commentaires.length ? commentaires.map(k => el("li", { class: "com" + (k.mien ? " mien" : "") },
+        el("div", { class: "com-tete" },
+          el("span", { class: "avatar", "aria-hidden": "true", text: (k.auteur || "?").trim().charAt(0).toUpperCase() }),
+          el("strong", { text: k.auteur }), el("span", { class: "vide", text: " · " + depuis(k.ts) }),
+          k.mien || moi.role === "admin" ? el("button", { type: "button", class: "link petit-lien", text: "Supprimer", onclick: async () => {
+            if (!confirm("Supprimer ce commentaire ?")) return;
+            try { await api(`commentaires/${k.id}/supprimer`, { method: "POST", body: "{}" }); await charger(); } catch (e) { msg.textContent = e.message; }
+          } }) : null),
+        el("p", { class: "com-texte", text: k.texte }))) : [el("li", { class: "vide", text: "Pas encore de commentaire. Lance-toi !" })]));
+    }
+    const form = el("form", { class: "com-form" },
+      el("label", { for: "com", class: "sr", text: "Ton commentaire" }), zone,
+      el("div", { class: "com-actions" }, compteur, el("button", { type: "submit", class: "btn", text: "Publier" })), msg);
+    form.addEventListener("submit", async ev => {
+      ev.preventDefault();
+      msg.textContent = "";
+      try {
+        await api(`fiches/${encodeURIComponent(f.id)}/commentaires`, { method: "POST", body: JSON.stringify({ texte: zone.value }) });
+        zone.value = ""; compteur.textContent = "0 / 1000";
+        await charger();
+      } catch (e) { msg.textContent = e.message; }
+    });
+    charger().catch(e => { msg.textContent = e.message; });
+    return el("section", { class: "commentaires" }, titre, liste, form);
+  }
+
+  // ---------- demandes
+  const NOMS_TYPE = { ajout: "Nouvelle fiche", correction: "Correction", idee: "Idée pour le site" };
+  const NOMS_STATUT = { nouvelle: "En attente", acceptee: "Acceptée", faite: "Faite ✓", refusee: "Refusée" };
+
+  async function pageProposer(params) {
+    titrer("Proposer");
+    const liste = await fiches();
+    const matieres = [...new Set(liste.map(f => f.matiere))].sort((a, b) => a.localeCompare(b, "fr"));
+    const type = el("select", { id: "dt" }, Object.entries(NOMS_TYPE).map(([k, n]) => el("option", { value: k, text: n })));
+    const matiere = el("select", { id: "dm" }, [...matieres, "Autre"].map(m => el("option", { value: m, text: m })));
+    const fiche = el("select", { id: "df" }, el("option", { value: "", text: "Choisis la fiche…" }),
+      liste.slice().sort((a, b) => (a.matiere + a.titre).localeCompare(b.matiere + b.titre, "fr")).map(f => el("option", { value: f.id, text: `${f.matiere} · ${f.titre}` })));
+    const titre = el("input", { id: "dti", maxlength: "150", required: true });
+    const texte = el("textarea", { id: "dtx", maxlength: "3000", rows: "6", required: true });
+    const msg = el("p", { class: "erreur", role: "alert" });
+    const blocFiche = el("div", {}, el("label", { for: "df", text: "Fiche concernée" }), fiche);
+    const blocMatiere = el("div", {}, el("label", { for: "dm", text: "Matière" }), matiere);
+    const aide = el("p", { class: "vide" });
+    const majType = () => {
+      blocFiche.hidden = type.value !== "correction";
+      blocMatiere.hidden = type.value !== "ajout";
+      titre.placeholder = { ajout: "Ex. : fiche sur les suites numériques", correction: "Ex. : erreur dans la définition de ARP", idee: "Ex. : un mode examen chronométré" }[type.value];
+      aide.textContent = { ajout: "Dis quel chapitre ou quel cours, et ce que tu voudrais dedans.", correction: "Indique ce qui est faux et, si tu peux, la bonne version.", idee: "Décris ton idée en quelques lignes." }[type.value];
+    };
+    type.addEventListener("change", majType);
+    if (params.get("type") && NOMS_TYPE[params.get("type")]) type.value = params.get("type");
+    if (params.get("fiche")) fiche.value = params.get("fiche");
+    majType();
+    const form = el("form", { class: "form large" }, el("h1", { text: "✚ Proposer" }),
+      el("label", { for: "dt", text: "Type de demande" }), type, blocMatiere, blocFiche,
+      el("label", { for: "dti", text: "Titre" }), titre,
+      el("label", { for: "dtx", text: "Détails" }), aide, texte,
+      el("button", { type: "submit", class: "btn", text: "Envoyer la demande" }), msg);
+    form.addEventListener("submit", async ev => {
+      ev.preventDefault();
+      msg.textContent = "";
+      try {
+        await api("demandes", { method: "POST", body: JSON.stringify({ type: type.value, matiere: type.value === "ajout" ? matiere.value : (type.value === "idee" ? "Site" : ""), fiche_id: type.value === "correction" ? fiche.value : null, titre: titre.value, texte: texte.value }) });
+        location.hash = "#/demandes?envoyee=1";
+      } catch (e) { msg.textContent = e.message; }
+    });
+    vider(form);
+  }
+
+  function carteDemande(d, admin) {
+    const lienF = d.fiche_id ? el("a", { href: "#/fiche/" + encodeURIComponent(d.fiche_id), text: "Voir la fiche" }) : null;
+    const corps = [
+      el("div", { class: "dem-tete" },
+        el("span", { class: "statut " + d.statut, text: NOMS_STATUT[d.statut] }),
+        el("span", { class: "vide", text: `${NOMS_TYPE[d.type]} · ${d.matiere}${admin ? " · par " + d.auteur : ""} · ${depuis(d.ts)}` })),
+      el("strong", { text: d.titre }),
+      el("p", { class: "com-texte", text: d.texte }), lienF];
+    if (!admin && d.reponse) corps.push(el("div", { class: "reponse-admin" }, el("strong", { text: "Réponse de l'équipe" }), el("p", { class: "com-texte", text: d.reponse })));
+    if (admin) {
+      const statut = el("select", { "aria-label": "Statut" }, Object.entries(NOMS_STATUT).map(([k, n]) => el("option", { value: k, text: n })));
+      statut.value = d.statut;
+      const rep = el("textarea", { rows: "2", maxlength: "1000", placeholder: "Réponse visible par l'auteur (facultatif)", "aria-label": "Réponse" });
+      rep.value = d.reponse;
+      const info = el("span", { role: "status" });
+      corps.push(el("div", { class: "dem-admin" }, statut, rep,
+        el("button", { type: "button", class: "btn petit", text: "Enregistrer", onclick: async () => {
+          try { await api(`admin/demandes/${d.id}`, { method: "POST", body: JSON.stringify({ statut: statut.value, reponse: rep.value }) }); info.className = "ok"; info.textContent = "✓"; }
+          catch (e) { info.className = "erreur"; info.textContent = e.message; }
+        } }), info,
+        d.type === "ajout" ? el("a", { class: "btn secondaire petit", href: "#/admin/fiche", text: "Créer la fiche" }) : null,
+        d.fiche_id ? el("a", { class: "btn secondaire petit", href: "#/admin/fiche/" + encodeURIComponent(d.fiche_id), text: "Modifier la fiche" }) : null));
+    }
+    return el("li", { class: "demande" }, corps);
+  }
+
+  async function pageDemandes(params) {
+    titrer("Mes demandes");
+    const { demandes } = await api("demandes");
+    vider(el("h1", { text: "Mes demandes" }),
+      params.get("envoyee") ? el("p", { class: "ok", text: "Demande envoyée ✓ Tu verras ici quand elle sera traitée." }) : null,
+      el("div", { class: "outils" }, el("a", { class: "btn", href: "#/proposer", text: "✚ Nouvelle demande" })),
+      demandes.length ? el("ul", { class: "demandes" }, demandes.map(d => carteDemande(d, false))) : el("p", { class: "vide", text: "Aucune demande pour l'instant." }));
+  }
+
+  async function adminDemandes(params) {
+    const filtre = params.get("statut") || "nouvelle";
+    const { demandes } = await api("admin/demandes");
+    const nb = s => demandes.filter(d => s === "toutes" || d.statut === s).length;
+    const seg = el("nav", { class: "seg", "aria-label": "Statut" },
+      [["nouvelle", "En attente"], ["acceptee", "Acceptées"], ["faite", "Faites"], ["refusee", "Refusées"], ["toutes", "Toutes"]].map(([k, n]) =>
+        el("a", { href: "#/admin/demandes?statut=" + k, "aria-current": k === filtre ? "page" : null, text: `${n} (${nb(k)})` })));
+    const liste = demandes.filter(d => filtre === "toutes" || d.statut === filtre);
+    vider(el("h1", { text: "Administration" }), onglets("demandes"), seg,
+      liste.length ? el("ul", { class: "demandes" }, liste.map(d => carteDemande(d, true))) : el("p", { class: "vide", text: "Rien ici." }));
+  }
+
+  async function adminCommentaires() {
+    const { commentaires } = await api("admin/commentaires");
+    const titres = new Map((await fiches()).map(f => [f.id, f.titre]));
+    vider(el("h1", { text: "Administration" }), onglets("commentaires"),
+      el("p", { class: "vide", text: "Les 100 derniers commentaires, toutes fiches confondues." }),
+      commentaires.length ? el("ul", { class: "coms" }, commentaires.map(k => el("li", { class: "com" },
+        el("div", { class: "com-tete" }, el("strong", { text: k.auteur }), el("span", { class: "vide", text: " · " + depuis(k.ts) + " · " }),
+          el("a", { href: "#/fiche/" + encodeURIComponent(k.fiche_id), text: titres.get(k.fiche_id) || k.fiche_id }),
+          el("button", { type: "button", class: "link petit-lien", text: "Supprimer", onclick: async () => {
+            if (!confirm("Supprimer ce commentaire ?")) return;
+            await api(`commentaires/${k.id}/supprimer`, { method: "POST", body: "{}" }); adminCommentaires();
+          } })),
+        el("p", { class: "com-texte", text: k.texte })))) : el("p", { class: "vide", text: "Aucun commentaire." }));
+  }
+
+  // ---------- mode examen
+  async function pageExamen(params) {
+    titrer("Mode examen");
+    const liste = await fiches();
+    const matieres = [...new Set(liste.map(f => f.matiere))].sort((a, b) => a.localeCompare(b, "fr"));
+    const selM = el("select", { id: "em" }, el("option", { value: "", text: "Toutes les matières" }), matieres.map(m => el("option", { value: m, text: m })));
+    selM.value = params.get("m") || "";
+    const selN = el("select", { id: "en" }, [10, 20, 30, 40].map(n => el("option", { value: String(n), text: `${n} questions` })));
+    selN.value = "20";
+    const selT = el("select", { id: "et" }, [["5", "5 minutes"], ["10", "10 minutes"], ["20", "20 minutes"], ["30", "30 minutes"], ["0", "Sans limite"]].map(([v, n]) => el("option", { value: v, text: n })));
+    selT.value = "10";
+    const msg = el("p", { class: "erreur", role: "alert" });
+    const records = local.lire("examens", {});
+    const form = el("form", { class: "form large examen-config" },
+      el("h1", { text: "🎯 Mode examen" }),
+      el("p", { class: "vide", text: "Des QCM tirés au hasard dans toutes les fiches. Pas de correction avant la fin : comme le jour J." }),
+      el("label", { for: "em", text: "Matière" }), selM,
+      el("label", { for: "en", text: "Nombre de questions" }), selN,
+      el("label", { for: "et", text: "Durée" }), selT,
+      el("button", { type: "submit", class: "btn", text: "Lancer l'examen" }), msg,
+      Object.keys(records).length ? el("div", { class: "records" }, el("strong", { text: "🏆 Tes meilleurs scores" }),
+        el("ul", {}, Object.entries(records).map(([m, r]) => el("li", { text: `${m || "Toutes les matières"} : ${r.meilleur} % (dernier : ${r.dernier} %)` })))) : null);
+    form.addEventListener("submit", async ev => {
+      ev.preventDefault();
+      msg.textContent = "";
+      const n = Number(selN.value);
+      const r = await api(`examen?matiere=${encodeURIComponent(selM.value)}&n=60`);
+      const qs = r.questions.filter(q => bonneReponse(q) !== null).slice(0, n);
+      if (!qs.length) { msg.textContent = "Pas encore de QCM pour cette matière."; return; }
+      lancerExamen(qs, Number(selT.value), selM.value);
+    });
+    vider(form);
+  }
+
+  function lancerExamen(qs, minutes, matiere) {
+    const reponses = new Array(qs.length).fill(null);
+    let i = 0, fini = false;
+    const fin = minutes ? Date.now() + minutes * 60000 : null;
+    const chrono = el("span", { class: "chrono", role: "timer", "aria-live": "off" });
+    const zone = el("div", {});
+    const nav = el("div", { class: "pastilles-q" });
+    let tick = null;
+    const majChrono = () => {
+      if (!fin) { chrono.textContent = "⏱ sans limite"; return; }
+      const r = Math.max(0, Math.round((fin - Date.now()) / 1000));
+      chrono.textContent = `⏱ ${Math.floor(r / 60)}:${String(r % 60).padStart(2, "0")}`;
+      chrono.classList.toggle("urgent", r <= 60);
+      if (r === 0) terminer();
+    };
+    const quitter = () => { clearInterval(tick); window.removeEventListener("hashchange", quitter); };
+    window.addEventListener("hashchange", quitter);
+
+    function afficher() {
+      const q = qs[i];
+      nav.replaceChildren(...qs.map((_, k) => el("button", { type: "button", class: "pq" + (k === i ? " actuelle" : "") + (reponses[k] !== null ? " repondue" : ""), "aria-label": `Question ${k + 1}`, text: String(k + 1), onclick: () => { i = k; afficher(); } })));
+      zone.replaceChildren(el("div", { class: "jeu-carte" },
+        el("div", { class: "jeu-info" }, el("span", { text: `Question ${i + 1} / ${qs.length}` }), el("span", { text: `${reponses.filter(r => r !== null).length} répondue(s)` })),
+        el("p", { class: "question" }, inline(q.question)),
+        el("div", { class: "choix-liste" }, q.choix.map((c, k) => el("button", { type: "button", class: "choix-btn" + (reponses[i] === k ? " choisi" : ""), "aria-pressed": String(reponses[i] === k), onclick: () => {
+          reponses[i] = k;
+          if (i < qs.length - 1) i++;
+          afficher();
+        } }, el("span", { class: "lettre", text: String.fromCharCode(65 + k) }), el("span", {}, inline(c))))),
+        el("div", { class: "jeu-actions" },
+          el("button", { type: "button", class: "btn secondaire", text: "← Précédente", disabled: i === 0 ? true : null, onclick: () => { i--; afficher(); } }),
+          el("button", { type: "button", class: "btn secondaire", text: "Suivante →", disabled: i === qs.length - 1 ? true : null, onclick: () => { i++; afficher(); } }),
+          el("button", { type: "button", class: "btn", text: "Terminer l'examen", onclick: () => {
+            const restantes = reponses.filter(r => r === null).length;
+            if (!restantes || confirm(`Il reste ${restantes} question(s) sans réponse. Terminer quand même ?`)) terminer();
+          } }))));
+    }
+
+    function terminer() {
+      if (fini) return;
+      fini = true;
+      quitter();
+      const bonnes = qs.map((q, k) => reponses[k] === bonneReponse(q));
+      const score = bonnes.filter(Boolean).length;
+      qs.forEach((q, k) => suivreQuestion(q, bonnes[k], q.fiche_id, q.fiche_titre));
+      envoyerStats();
+      const pct = Math.round(100 * score / qs.length);
+      const rec = local.lire("examens", {});
+      rec[matiere] = { meilleur: Math.max(pct, (rec[matiere] && rec[matiere].meilleur) || 0), dernier: pct };
+      local.ecrire("examens", rec);
+      const anneau = el("div", { class: "anneau", role: "img", "aria-label": `Score ${score} sur ${qs.length}` }, el("span", { text: `${pct}%` }));
+      anneau.style.setProperty("--p", String(pct));
+      const note20 = Math.round(20 * score / qs.length * 10) / 10;
+      vider(el("h1", { text: "🎯 Résultat de l'examen" }),
+        el("div", { class: "jeu-carte fin" }, anneau,
+          el("p", { class: "question", text: `${score} / ${qs.length} bonnes réponses · ${String(note20).replace(".", ",")} / 20` }),
+          el("p", { class: "vide", text: `🏆 Meilleur score ${matiere || "toutes matières"} : ${rec[matiere].meilleur} %` }),
+          el("div", { class: "jeu-actions" },
+            el("a", { class: "btn", href: "#/examen?m=" + encodeURIComponent(matiere) + "&r=" + Date.now(), text: "Nouvel examen" }),
+            el("a", { class: "btn secondaire", href: "#/", text: "Retour aux fiches" }))),
+        el("h2", { text: "Correction" }),
+        el("ol", { class: "correction" }, qs.map((q, k) => {
+          const b = bonneReponse(q);
+          return el("li", { class: bonnes[k] ? "juste" : "fausse" },
+            el("p", { class: "question" }, bonnes[k] ? "✓ " : "✗ ", inline(q.question)),
+            reponses[k] !== null && !bonnes[k] ? el("p", { class: "ta-rep" }, "Ta réponse : ", inline(q.choix[reponses[k]])) : null,
+            reponses[k] === null ? el("p", { class: "ta-rep", text: "Pas de réponse" }) : null,
+            el("p", { class: "bonne-rep" }, "Bonne réponse : ", inline(q.choix[b])),
+            q.reponse && norm(q.reponse) !== norm(q.choix[b]) ? el("p", { class: "vide" }, inline(q.reponse)) : null,
+            el("a", { class: "source-q", href: "#/fiche/" + encodeURIComponent(q.fiche_id), text: "↗ " + q.fiche_titre }));
+        })));
+      window.scrollTo(0, 0);
+    }
+
+    vider(el("div", { class: "examen-barre" }, el("strong", { text: "🎯 " + (matiere || "Toutes les matières") }), chrono), nav, zone);
+    majChrono();
+    tick = setInterval(majChrono, 1000);
+    afficher();
+  }
+
+  // ---------- révision espacée (boîtes de Leitner, stockées sur l'appareil)
+  const INTERVALLES = [0, 1, 2, 4, 8, 16];
+  const NOUVELLES_PAR_JOUR = 20;
+  const aujourdhui = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  const etats = () => local.lire("leitner", {});
+
+  function noterCarte(cle, su) {
+    const e = etats();
+    const c = e[cle] || { b: 0 };
+    c.b = su ? Math.min(5, (c.b || 0) + 1) : 1;
+    c.due = aujourdhui() + INTERVALLES[c.b] * 86400000;
+    e[cle] = c;
+    local.ecrire("leitner", e);
+  }
+
+  function cartesDuJour(cartes) {
+    const e = etats(), t = aujourdhui();
+    const dues = cartes.filter(k => e[k.cle] && e[k.cle].due <= t);
+    const nouvellesVues = local.lire("nouvelles-" + t, 0);
+    const neuves = cartes.filter(k => !e[k.cle]).slice(0, Math.max(0, NOUVELLES_PAR_JOUR - nouvellesVues));
+    return { dues, neuves };
+  }
+
+  async function pageRevision(params) {
+    titrer("Révision du jour");
+    const m = params.get("m") || "";
+    const { cartes } = await api("cartes?matiere=" + encodeURIComponent(m));
+    const liste = await fiches();
+    const matieres = [...new Set(liste.map(f => f.matiere))].sort((a, b) => a.localeCompare(b, "fr"));
+    const e = etats();
+    const boites = [1, 2, 3, 4, 5].map(b => cartes.filter(k => e[k.cle] && e[k.cle].b === b).length);
+    const { dues, neuves } = cartesDuJour(cartes);
+    const choixM = el("nav", { class: "tabs", "aria-label": "Matière" },
+      [["", "Toutes"], ...matieres.map(x => [x, x])].map(([k, n]) => {
+        const a = el("a", { class: k ? "tab" : "tab tout", href: "#/revision" + (k ? "?m=" + encodeURIComponent(k) : ""), "aria-current": k === m ? "page" : null }, k ? el("span", { class: "pastille" }) : null, n);
+        return k ? colorer(a, k) : a;
+      }));
+    const zone = el("div", {});
+    vider(el("h1", { text: "🔁 Révision du jour" }),
+      el("p", { class: "vide", text: "Les cartes que tu sais reviennent de moins en moins souvent (1, 2, 4, 8 puis 16 jours). Celles que tu rates reviennent dès demain." }),
+      choixM,
+      el("div", { class: "boites" }, boites.map((n, k) => el("div", { class: "boite" }, el("strong", { text: String(n) }), el("small", { text: `boîte ${k + 1}` }))),
+        el("div", { class: "boite neuve" }, el("strong", { text: String(cartes.filter(k => !e[k.cle]).length) }), el("small", { text: "jamais vues" }))),
+      zone);
+    const session = melanger(dues).concat(melanger(neuves));
+    if (!session.length) {
+      zone.replaceChildren(el("div", { class: "jeu-carte fin" }, el("p", { class: "question", text: "Rien à réviser aujourd'hui 🎉" }), el("p", { class: "vide", text: "Reviens demain, ou lance un examen en attendant." }),
+        el("div", { class: "jeu-actions" }, el("a", { class: "btn", href: "#/examen" + (m ? "?m=" + encodeURIComponent(m) : ""), text: "🎯 Mode examen" }))));
+      return;
+    }
+    let i = 0, sues = 0, ratees = 0;
+    const t = aujourdhui();
+    function montrer() {
+      if (i >= session.length) {
+        zone.replaceChildren(el("div", { class: "jeu-carte fin" }, el("p", { class: "question", text: `Session terminée : ${sues} sue(s), ${ratees} à revoir demain 💪` }),
+          el("div", { class: "jeu-actions" }, el("a", { class: "btn", href: "#/revision" + (m ? "?m=" + encodeURIComponent(m) : "") + "&r=" + Date.now(), text: "Voir le bilan" }))));
+        return;
+      }
+      const k = session[i];
+      const neuve = !etats()[k.cle];
+      const carteEl = el("button", { type: "button", class: "flip", "aria-pressed": "false", "aria-label": "Carte : touche pour retourner" },
+        el("span", { class: "flip-int" },
+          el("span", { class: "face recto" }, el("small", { text: neuve ? "Nouvelle carte" : `Boîte ${etats()[k.cle].b}` }), el("span", { class: "face-texte" }, inline(k.recto))),
+          el("span", { class: "face verso" }, el("small", { text: "Réponse" }), el("span", { class: "face-texte" }, inline(k.verso)))));
+      carteEl.addEventListener("click", () => carteEl.setAttribute("aria-pressed", String(carteEl.getAttribute("aria-pressed") !== "true")));
+      const noter = su => {
+        if (neuve) local.ecrire("nouvelles-" + t, local.lire("nouvelles-" + t, 0) + 1);
+        noterCarte(k.cle, su);
+        noterActivite();
+        if (su) sues++; else ratees++;
+        i++; montrer();
+      };
+      const p = el("div", { class: "progression", role: "progressbar", "aria-label": "Progression", "aria-valuemin": "0", "aria-valuemax": String(session.length), "aria-valuenow": String(i) });
+      const r = el("span", { class: "rempli" }); r.style.width = (100 * i / session.length) + "%"; p.append(r);
+      const cont = el("div", { class: "jeu-carte", tabindex: "-1" },
+        el("div", { class: "jeu-info" }, el("span", { text: `Carte ${i + 1} / ${session.length}` }), el("span", { text: `✓ ${sues} · ↺ ${ratees}` })),
+        p, carteEl,
+        el("div", { class: "jeu-actions" },
+          el("button", { type: "button", class: "btn mal", text: "↺ À revoir", onclick: () => noter(false) }),
+          el("button", { type: "button", class: "btn bien", text: "✓ Je savais", onclick: () => noter(true) })),
+        el("p", { class: "aide" }, "Tirée de ", el("a", { href: "#/fiche/" + encodeURIComponent(k.fiche_id), text: k.fiche_titre })));
+      cont.addEventListener("keydown", ev => {
+        if (ev.key === "ArrowRight") { ev.preventDefault(); noter(true); }
+        else if (ev.key === "ArrowLeft") { ev.preventDefault(); noter(false); }
+      });
+      zone.replaceChildren(cont);
+      if (i > 0) carteEl.focus({ preventScroll: true });
+    }
+    montrer();
+  }
+
+  async function nbCartesDuJour() {
+    try {
+      const { cartes } = await api("cartes");
+      const { dues, neuves } = cartesDuJour(cartes);
+      return dues.length + neuves.length;
+    } catch (_) { return null; }
+  }
+
+  // ---------- activité locale (série, fiches lues, questions ratées)
+  const jourISO = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  function noterActivite() {
+    const a = new Set(local.lire("activite", []));
+    a.add(jourISO());
+    local.ecrire("activite", [...a].sort().slice(-400));
+  }
+  function serie() {
+    const a = new Set(local.lire("activite", []));
+    let n = 0;
+    const d = new Date();
+    if (!a.has(jourISO(d))) d.setDate(d.getDate() - 1);
+    while (a.has(jourISO(d))) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  }
+  function noterLecture(id) {
+    const l = local.lire("lues", {});
+    l[id] = jourISO();
+    local.ecrire("lues", l);
+    noterActivite();
+  }
+  const cleQ = (fid, q) => fid + "|" + q;
+  let tamponStats = [];
+  function suivreQuestion(q, juste, fid, titre) {
+    if (!fid) return;
+    const r = local.lire("ratees", {});
+    const k = cleQ(fid, q.question);
+    if (juste) delete r[k];
+    else r[k] = { question: q.question, choix: q.choix, bonne: q.bonne, reponse: q.reponse, fiche_id: fid, fiche_titre: titre || q.fiche_titre || "", ts: Date.now() };
+    const cles = Object.keys(r);
+    if (cles.length > 300) cles.sort((a, b) => r[a].ts - r[b].ts).slice(0, cles.length - 300).forEach(c => delete r[c]);
+    local.ecrire("ratees", r);
+    tamponStats.push({ fiche_id: fid, question: q.question, juste });
+    noterActivite();
+  }
+  function envoyerStats() {
+    if (!tamponStats.length) return;
+    const lot = tamponStats.splice(0, 60);
+    api("stats/quiz", { method: "POST", body: JSON.stringify({ reponses: lot }) }).catch(() => {});
+  }
+  window.addEventListener("pagehide", envoyerStats);
+
+  let cacheReglages = null;
+  async function reglages() {
+    if (!cacheReglages) { try { cacheReglages = await api("reglages"); } catch (_) { cacheReglages = { annonces: [], controles: [] }; } }
+    return cacheReglages;
+  }
+  function joursAvant(iso) {
+    const [a, m, j] = iso.split("-").map(Number);
+    return Math.round((new Date(a, m - 1, j) - new Date(new Date().toDateString())) / 86400000);
+  }
+
+  // ---------- fiches liées
+  function fichesLiees(f, liste) {
+    const memeChap = liste.filter(x => x.id !== f.id && x.matiere === f.matiere && x.prof === f.prof && x.chapitre && x.chapitre === f.chapitre);
+    const fichesM = liste.filter(x => x.matiere === f.matiere && x.prof === f.prof && (x.genre || "fiche") === "fiche").sort(parChapitre);
+    const chapitres = [...new Set(fichesM.map(x => x.chapitre))];
+    const idx = chapitres.indexOf(f.chapitre);
+    const prem = c => fichesM.find(x => x.chapitre === c);
+    const prec = idx > 0 ? prem(chapitres[idx - 1]) : null;
+    const suiv = idx >= 0 && idx < chapitres.length - 1 ? prem(chapitres[idx + 1]) : null;
+    if (!memeChap.length && !prec && !suiv) return null;
+    return el("section", { class: "liees" },
+      memeChap.length ? [el("h2", { text: "📚 Dans ce chapitre" }),
+        el("div", { class: "liees-liste" }, memeChap.sort((a, b) => (a.genre || "").localeCompare(b.genre || "")).map(x =>
+          colorer(el("a", { class: "liee", href: "#/fiche/" + encodeURIComponent(x.id) }, el("span", { "aria-hidden": "true", text: ICONES_GENRE[x.genre || "fiche"] }), " ", NOMS_GENRE[x.genre || "fiche"]), x.matiere)))] : null,
+      prec || suiv ? el("nav", { class: "chapitres", "aria-label": "Chapitres" },
+        prec ? el("a", { class: "chap prec", href: "#/fiche/" + encodeURIComponent(prec.id) }, el("small", { text: "← Chapitre précédent" }), el("span", { text: prec.titre })) : el("span"),
+        suiv ? el("a", { class: "chap suiv", href: "#/fiche/" + encodeURIComponent(suiv.id) }, el("small", { text: "Chapitre suivant →" }), el("span", { text: suiv.titre })) : null) : null);
+  }
+
+  // ---------- réactions
+  function boutonsReactions(f) {
+    const zone = el("div", { class: "reactions", role: "group", "aria-label": "Ton avis sur la fiche" });
+    const dessiner = r => {
+      zone.replaceChildren(el("span", { class: "vide", text: "Ton avis :" }),
+        ...[["utile", "👍 Utile"], ["pas_clair", "🤯 Pas clair"]].map(([t, n]) => el("button", { type: "button", class: "reac" + (r.mes.includes(t) ? " active" : ""), "aria-pressed": String(r.mes.includes(t)), onclick: async () => {
+          try { dessiner(await api(`fiches/${encodeURIComponent(f.id)}/reactions`, { method: "POST", body: JSON.stringify({ type: t }) })); } catch (_) { /* rien */ }
+        } }, n, el("span", { class: "compte-tab", text: String(r[t]) }))));
+    };
+    api(`fiches/${encodeURIComponent(f.id)}/reactions`).then(dessiner).catch(() => {});
+    return zone;
+  }
+
+  // ---------- tableau de bord
+  async function pageProgression() {
+    titrer("Ma progression");
+    const liste = await fiches();
+    const { cartes } = await api("cartes");
+    const lues = local.lire("lues", {}), scores = local.lire("scores", {}), e = etats();
+    const ratees = Object.keys(local.lire("ratees", {})).length;
+    const act = new Set(local.lire("activite", []));
+    const jours = [];
+    for (let k = 83; k >= 0; k--) { const d = new Date(); d.setDate(d.getDate() - k); jours.push(jourISO(d)); }
+    const lignes = grouper(liste, "matiere").map(([m, fs]) => {
+            const nbLues = fs.filter(f => lues[f.id]).length;
+      const sc = fs.map(f => scores[f.id]).filter(Boolean);
+      const moy = sc.length ? Math.round(sc.reduce((t, s) => t + s.meilleur, 0) / sc.length) : null;
+      const cm = cartes.filter(k => k.matiere === m);
+      const maitrisees = cm.filter(k => e[k.cle] && e[k.cle].b >= 3).length;
+      const pct = Math.round(100 * (nbLues / Math.max(1, fs.length) * 0.4 + (moy || 0) / 100 * 0.3 + maitrisees / Math.max(1, cm.length) * 0.3));
+      const barre = el("div", { class: "progression grande" }, (() => { const r = el("span", { class: "rempli" }); r.style.width = pct + "%"; return r; })());
+      return colorer(el("li", { class: "prog-ligne" },
+        el("div", { class: "prog-tete" }, el("span", { class: "pastille" }), el("strong", { text: m }), el("span", { class: "prog-pct", text: pct + " %" })),
+        barre,
+        el("div", { class: "prog-details" },
+          el("span", { text: `📖 ${nbLues}/${fs.length} ouvertes` }),
+          el("span", { text: moy !== null ? `🏆 ${moy} % aux quiz` : "🏆 pas encore de quiz" }),
+          el("span", { text: `🃏 ${maitrisees}/${cm.length} cartes maîtrisées` }))), m);
+    });
+    const s = serie();
+    const r = await reglages();
+    const proch = (r.controles || []).map(x => ({ ...x, nom: nomControle(x), j: joursAvant(x.date) })).filter(x => x.j > 0)[0];
+    let plan = null;
+    if (proch) {
+      const aVoir = cartes.filter(k => !e[k.cle] || e[k.cle].b < 3).length;
+      const nonLues = liste.filter(f => (f.genre || "fiche") === "fiche" && !lues[f.id]).length;
+      const parJour = n => Math.ceil(n / Math.max(1, proch.j - 1));
+      plan = el("section", { class: "plan" }, el("h2", { text: `🗓️ Plan pour ${proch.nom} (J-${proch.j})` }),
+        el("ul", {},
+          el("li", {}, el("strong", { text: `${parJour(aVoir)} carte(s) par jour` }), ` pour maîtriser les ${aVoir} cartes restantes · `, el("a", { href: "#/revision", text: "réviser" })),
+          nonLues ? el("li", {}, el("strong", { text: `${parJour(nonLues)} fiche(s) par jour` }), ` pour lire les ${nonLues} pas encore ouvertes`) : null,
+          ratees ? el("li", {}, el("strong", { text: `${ratees} question(s) ratée(s)` }), " à reprendre · ", el("a", { href: "#/points-faibles", text: "points faibles" })) : null,
+          el("li", { class: "vide", text: "La veille : un examen blanc, puis repos 😴" })));
+    }
+    vider(el("h1", { text: "📊 Ma progression" }),
+      el("div", { class: "kpis" },
+        el("div", { class: "kpi" }, el("strong", { text: (s ? "🔥 " : "") + s }), el("small", { text: s > 1 ? "jours d'affilée" : "jour d'affilée" })),
+        el("div", { class: "kpi" }, el("strong", { text: String(Object.keys(lues).length) }), el("small", { text: "fiches ouvertes" })),
+        el("div", { class: "kpi" }, el("strong", { text: String(Object.values(e).filter(c => c.b >= 3).length) }), el("small", { text: "cartes maîtrisées" })),
+        el("a", { class: "kpi lien", href: "#/points-faibles" }, el("strong", { text: String(ratees) }), el("small", { text: "questions à retravailler" }))),
+      plan,
+      el("h2", { text: "Activité (12 semaines)" }),
+      el("div", { class: "calendrier", role: "img", "aria-label": `${act.size} jours d'activité` }, jours.map(j => el("span", { class: "jour" + (act.has(j) ? " actif" : ""), title: j }))),
+      el("h2", { text: "Par matière" }),
+      el("ul", { class: "prog" }, lignes),
+      el("p", { class: "vide", text: "Ces données restent sur cet appareil." }));
+  }
+
+  // ---------- points faibles
+  async function pagePointsFaibles() {
+    titrer("Points faibles");
+    const r = Object.values(local.lire("ratees", {}));
+    if (!r.length) {
+      vider(el("h1", { text: "🩹 Points faibles" }), el("div", { class: "jeu-carte fin" }, el("p", { class: "question", text: "Aucune question ratée en mémoire 🎉" }),
+        el("p", { class: "vide", text: "Les questions que tu rates dans les quiz, l'examen et le défi arrivent ici. Quand tu les réussis, elles disparaissent." }),
+        el("div", { class: "jeu-actions" }, el("a", { class: "btn", href: "#/examen", text: "🎯 Faire un examen" }))));
+      return;
+    }
+    const parFiche = grouper(r, "fiche_titre");
+    vider(el("h1", { text: "🩹 Points faibles" }),
+      el("p", { class: "vide", text: `${r.length} question(s) ratée(s). Réussis-les pour les faire disparaître.` }),
+      rendreQuiz({ questions: melanger(r).slice(0, 30) }, null),
+      el("details", { class: "filtre-tags" }, el("summary", { text: "Voir par fiche" }),
+        el("ul", {}, parFiche.map(([t, qs]) => el("li", {}, el("a", { href: "#/fiche/" + encodeURIComponent(qs[0].fiche_id), text: t || qs[0].fiche_id }), ` : ${qs.length}`)))));
+  }
+
+  // ---------- défi de la semaine
+  async function pageDefi() {
+    titrer("Défi de la semaine");
+    const d = await api("defi");
+    const classement = el("section", { class: "classement" }, el("h2", { text: "🏅 Classement" }),
+      d.classement.length ? el("ol", {}, d.classement.map((c, k) => el("li", { class: c.moi ? "moi" : "" },
+        el("span", { class: "rang", text: ["🥇", "🥈", "🥉"][k] || String(k + 1) }), el("span", { class: "nom", text: c.nom + (c.moi ? " (toi)" : "") }),
+        el("span", { class: "sc", text: `${c.score}/${c.total}` }), el("span", { class: "vide", text: `${Math.floor(c.duree / 60)}:${String(c.duree % 60).padStart(2, "0")}` })))) : el("p", { class: "vide", text: "Personne n'a encore joué cette semaine." }),
+      moi.classement ? null : el("p", { class: "vide" }, "Tu apparais comme « Anonyme ». ", el("a", { href: "#/compte", text: "Choisir un pseudo" })));
+    const entete = el("div", { class: "hero defi-hero" }, el("h1", { text: "🏆 Défi de la semaine" }),
+      el("p", { text: `Semaine ${d.semaine.split("-S")[1]} · 10 questions, les mêmes pour tout le monde · une seule tentative.` }));
+    if (d.deja) {
+      const r = d.resultat;
+      if (local.lire("defi-note", "") !== d.semaine) {
+        d.correction.forEach(q => suivreQuestion(q, q.ta_reponse === q.bonne, q.fiche_id, q.fiche_titre));
+        local.ecrire("defi-note", d.semaine);
+      }
+      vider(entete, el("div", { class: "jeu-carte fin" }, el("p", { class: "question", text: `Ton score : ${r.score}/${r.total} en ${Math.floor(r.duree / 60)} min ${r.duree % 60} s` }), el("p", { class: "vide", text: "Nouveau défi lundi !" })),
+        classement,
+        el("details", { class: "filtre-tags" }, el("summary", { text: "Voir la correction" }),
+          el("ol", { class: "correction" }, d.correction.map(q => {
+            const ok = q.ta_reponse === q.bonne;
+            return el("li", { class: ok ? "juste" : "fausse" }, el("p", { class: "question" }, ok ? "✓ " : "✗ ", inline(q.question)),
+              !ok && q.ta_reponse !== null ? el("p", { class: "ta-rep" }, "Ta réponse : ", inline(q.choix[q.ta_reponse])) : null,
+              el("p", { class: "bonne-rep" }, "Bonne réponse : ", inline(q.choix[q.bonne])),
+              el("a", { class: "source-q", href: "#/fiche/" + encodeURIComponent(q.fiche_id), text: "↗ " + q.fiche_titre }));
+          }))));
+      return;
+    }
+    const zone = el("div", {});
+    vider(entete, zone, classement);
+    zone.replaceChildren(el("div", { class: "jeu-carte depart" }, el("p", { class: "question", text: "Prêt ? Le chrono démarre au clic, et c'est le départage en cas d'égalité." }),
+      el("div", { class: "jeu-actions" }, el("button", { type: "button", class: "btn", text: "Lancer le défi", onclick: jouer }))));
+    function jouer() {
+      const reps = new Array(d.questions.length).fill(null);
+      const debut = Date.now();
+      let i = 0;
+      const montrer = () => {
+        const q = d.questions[i];
+        const p = el("div", { class: "progression" }); const r = el("span", { class: "rempli" }); r.style.width = (100 * i / d.questions.length) + "%"; p.append(r);
+        zone.replaceChildren(el("div", { class: "jeu-carte" },
+          el("div", { class: "jeu-info" }, el("span", { text: `Question ${i + 1} / ${d.questions.length}` }), el("span", { text: q.matiere })), p,
+          el("p", { class: "question" }, inline(q.question)),
+          el("div", { class: "choix-liste" }, q.choix.map((c, k) => el("button", { type: "button", class: "choix-btn", onclick: async () => {
+            reps[i] = k; i++;
+            if (i < d.questions.length) return montrer();
+            zone.replaceChildren(el("p", { class: "vide", text: "Envoi…" }));
+            try { await api("defi", { method: "POST", body: JSON.stringify({ reponses: reps, duree: Math.round((Date.now() - debut) / 1000) }) }); noterActivite(); pageDefi(); }
+            catch (e) { zone.replaceChildren(el("p", { class: "erreur", text: e.message })); }
+          } }, el("span", { class: "lettre", text: String.fromCharCode(65 + k) }), el("span", {}, inline(c)))))));
+      };
+      montrer();
+    }
+  }
+
+  // ---------- admin : stats et réglages
+  async function adminStats() {
+    const s = await api("admin/stats");
+    const parJ = Object.fromEntries(s.par_jour.map(j => [j.jour, j.n]));
+    s.par_jour = [];
+    for (let k = 29; k >= 0; k--) { const d = new Date(); d.setDate(d.getDate() - k); const j = jourISO(d); s.par_jour.push({ jour: j, n: parJ[j] || 0 }); }
+    const maxJ = Math.max(1, ...s.par_jour.map(j => j.n));
+    const tableau = (entetes, lignes) => el("div", { class: "table-wrap" }, el("table", {},
+      el("thead", {}, el("tr", {}, entetes.map(h => el("th", { scope: "col", text: h })))),
+      el("tbody", {}, lignes.length ? lignes : [el("tr", {}, el("td", { colspan: String(entetes.length), class: "vide", text: "Pas encore de données." }))])));
+    const lienF = x => el("a", { href: "#/fiche/" + encodeURIComponent(x.fiche_id), text: x.titre });
+    vider(el("h1", { text: "Administration" }), onglets("stats"),
+      el("div", { class: "kpis" },
+        el("div", { class: "kpi" }, el("strong", { text: String(s.actifs_7j) }), el("small", { text: "comptes actifs (7 j)" })),
+        el("div", { class: "kpi" }, el("strong", { text: String(s.par_jour.reduce((t, j) => t + j.n, 0)) }), el("small", { text: "fiches ouvertes (30 j)" }))),
+      el("h2", { text: "Ouvertures par jour (30 j)" }),
+      el("div", { class: "histo", role: "img", "aria-label": "Ouvertures de fiches par jour" }, s.par_jour.map(j => {
+        const b = el("span", { class: "barre-h", title: `${j.jour} : ${j.n}` }); b.style.height = (j.n ? Math.max(4, 100 * j.n / maxJ) : 1) + "%"; return b;
+      })),
+      el("h2", { text: "Fiches les plus ouvertes" }),
+      tableau(["Fiche", "Ouvertures"], s.vues.map(x => el("tr", {}, el("td", {}, lienF(x)), el("td", { text: String(x.n) })))),
+      el("h2", { text: "Questions les plus ratées" }),
+      tableau(["Question", "Fiche", "Ratée"], s.ratees.map(x => el("tr", {}, el("td", { text: x.question }), el("td", {}, lienF(x)), el("td", { text: `${Math.round(x.taux)} % (${x.ko}/${x.ok + x.ko})` })))),
+      el("h2", { text: "Avis sur les fiches" }),
+      tableau(["Fiche", "👍", "🤯"], s.reactions.map(x => el("tr", {}, el("td", {}, lienF(x)), el("td", { text: String(x.utile) }), el("td", { text: String(x.pas_clair) })))),
+      el("p", { class: "vide", text: "Statistiques anonymes et agrégées : aucune donnée ne dit qui a ouvert quoi." }));
+  }
+
+  // ---------- markdown simple (annonces, contrôles) : construit le DOM, jamais d'HTML
+  function inlineMd(texte) {
+    const frag = document.createDocumentFragment();
+    const re = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+    let last = 0, m;
+    while ((m = re.exec(texte))) {
+      if (m.index > last) frag.append(inline(texte.slice(last, m.index)));
+      const url = m[2];
+      if (/^https?:\/\//i.test(url)) frag.append(el("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, inline(m[1])));
+      else if (url.startsWith("#/")) frag.append(el("a", { href: url }, inline(m[1])));
+      else frag.append(inline(m[1]));
+      last = m.index + m[0].length;
+    }
+    if (last < texte.length) frag.append(inline(texte.slice(last)));
+    return frag;
+  }
+  function avecRetours(t) {
+    return t.split("\n").flatMap((l, k) => k ? [el("br"), inlineMd(l)] : [inlineMd(l)]);
+  }
+  function markdown(texte) {
+    const lignes = String(texte || "").replace(/\r/g, "").split("\n");
+    const out = [];
+    let para = [], liste = null, citation = [];
+    const fermer = () => {
+      if (para.length) { out.push(el("p", {}, avecRetours(para.join("\n")))); para = []; }
+      if (liste) { out.push(liste); liste = null; }
+      if (citation.length) { out.push(el("blockquote", {}, markdown(citation.join("\n")))); citation = []; }
+    };
+    for (const l of lignes) {
+      let m;
+      if (!l.trim()) { fermer(); continue; }
+      if ((m = /^\s*>\s?(.*)$/.exec(l))) { if (para.length || liste) { const c = citation; citation = []; fermer(); citation = c; } citation.push(m[1]); continue; }
+      if (citation.length) fermer();
+      if ((m = /^(#{1,3})\s+(.+)$/.exec(l))) { fermer(); out.push(el("h" + (m[1].length + 2), { class: "md-titre" }, inlineMd(m[2]))); continue; }
+      if (/^\s*(-{3,}|\*{3,})\s*$/.test(l)) { fermer(); out.push(el("hr")); continue; }
+      if ((m = /^\s*[-*•]\s+(.+)$/.exec(l)) || (m = /^\s*\d+[.)]\s+(.+)$/.exec(l))) {
+        const ord = /^\s*\d/.test(l);
+        if (para.length) { const p = para; para = []; out.push(el("p", {}, avecRetours(p.join("\n")))); }
+        if (liste && (liste.tagName === "OL") !== ord) { out.push(liste); liste = null; }
+        if (!liste) liste = el(ord ? "ol" : "ul");
+        liste.append(el("li", {}, inlineMd(m[1])));
+        continue;
+      }
+      if (liste) { out.push(liste); liste = null; }
+      para.push(l);
+    }
+    fermer();
+    return el("div", { class: "md" }, out);
+  }
+
+  // ---------- annonces et contrôles (lecture)
+  const NOMS_NIVEAU = { info: "ℹ️ Info", attention: "⚠️ Important", astuce: "🎉 Bonne nouvelle", note: "📝 Note" };
+  function bandeauxAnnonces(r) {
+    const masquees = new Set(local.lire("annonces-masquees", []));
+    const visibles = (r.annonces || []).filter(a => !masquees.has(a.id + a.date + a.texte.length));
+    if (!visibles.length) return null;
+    return el("div", { class: "annonces" }, visibles.map(a => {
+      const b = el("aside", { class: "encadre annonce " + a.niveau + (a.epingle ? " epinglee" : ""), role: "note" },
+        el("div", { class: "annonce-tete" }, el("strong", {}, a.epingle ? "📌 " : "📣 ", a.titre || NOMS_NIVEAU[a.niveau].replace(/^\S+\s/, "")),
+          el("span", { class: "vide", text: dateFr(a.date) })),
+        markdown(a.texte),
+        el("button", { type: "button", class: "link fermer", "aria-label": "Masquer cette annonce", text: "✕", onclick: () => {
+          const m = local.lire("annonces-masquees", []); m.push(a.id + a.date + a.texte.length); local.ecrire("annonces-masquees", m.slice(-100)); b.remove();
+        } }));
+      return b;
+    }));
+  }
+
+  const nomControle = k => k.libelle || `Contrôle de ${k.matiere}`;
+  function quand(k) {
+    const j = joursAvant(k.date);
+    return j === 0 ? "Aujourd'hui" : j === 1 ? "Demain" : j > 1 ? `J-${j}` : j === -1 ? "Hier" : `il y a ${-j} j`;
+  }
+  function dateLongue(k) {
+    const [a, m, j] = k.date.split("-").map(Number);
+    const d = new Date(a, m - 1, j).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+    return d + (k.heure ? " à " + k.heure.replace(":", "h") : "");
+  }
+  function carteControle(k) {
+    const j = joursAvant(k.date);
+    return colorer(el("a", { class: "ctrl" + (j <= 7 ? " proche" : "") + (j < 0 ? " passe" : ""), href: "#/controle/" + k.id },
+      el("span", { class: "ctrl-emoji", "aria-hidden": "true", text: k.emoji || "📝" }),
+      el("span", { class: "ctrl-texte" },
+        el("strong", { class: "ctrl-quand", text: quand(k) }),
+        el("span", { class: "ctrl-nom", text: nomControle(k) }),
+        el("small", { text: [k.libelle ? k.matiere : "", dateLongue(k)].filter(Boolean).join(" · ") }))), k.matiere);
+  }
+  function prochainsControles(r) {
+    const a = (r.controles || []).filter(k => joursAvant(k.date) >= 0);
+    if (!a.length) return null;
+    return el("section", { class: "ctrls-zone" },
+      el("div", { class: "ctrls-tete" }, el("h2", { text: "📅 Prochains contrôles" }), el("a", { class: "voir-tout", href: "#/controles", text: "Tout voir →" })),
+      el("div", { class: "ctrls" }, a.slice(0, 6).map(carteControle)));
+  }
+
+  async function pageControles() {
+    titrer("Contrôles");
+    cacheReglages = null;
+    const r = await reglages();
+    const avenir = r.controles.filter(k => joursAvant(k.date) >= 0), passes = r.controles.filter(k => joursAvant(k.date) < 0).reverse();
+    vider(el("h1", { text: "📅 Contrôles" }),
+      avenir.length ? el("div", { class: "ctrls liste" }, avenir.map(carteControle)) : el("p", { class: "vide", text: "Aucun contrôle annoncé pour l'instant." }),
+      passes.length ? [el("h2", { text: "Passés (30 derniers jours)" }), el("div", { class: "ctrls liste" }, passes.map(carteControle))] : null,
+      moi.role === "admin" ? el("p", {}, el("a", { class: "btn secondaire", href: "#/admin/reglages?o=controles", text: "Gérer les contrôles" })) : null);
+  }
+
+  async function pageControle(id) {
+    cacheReglages = null;
+    const r = await reglages();
+    const k = r.controles.find(x => x.id === id);
+    if (!k) { vider(el("p", { class: "erreur", text: "Ce contrôle n'existe plus." }), el("a", { href: "#/controles", text: "← Tous les contrôles" })); return; }
+    titrer(nomControle(k));
+    const liste = await fiches();
+    const jointes = k.fiches.map(fid => liste.find(f => f.id === fid)).filter(Boolean);
+    const autres = liste.filter(f => f.matiere === k.matiere && !k.fiches.includes(f.id));
+    const j = joursAvant(k.date);
+    vider(el("div", { class: "fil" }, el("a", { href: "#/controles", text: "Contrôles" }), " › ", nomControle(k)),
+      colorer(el("header", { class: "ctrl-entete" + (j >= 0 && j <= 7 ? " proche" : "") },
+        el("span", { class: "ctrl-gros-emoji", "aria-hidden": "true", text: k.emoji || "📝" }),
+        el("div", {},
+          k.matiere ? el("a", { class: "genre-etiquette", href: "#/?m=" + encodeURIComponent(k.matiere), text: k.matiere }) : null,
+          el("h1", { text: nomControle(k) }),
+          el("p", { class: "ctrl-date" }, el("strong", { text: quand(k) }), " · ", dateLongue(k)))), k.matiere),
+      k.description ? el("section", { class: "ctrl-desc" }, markdown(k.description)) : null,
+      el("div", { class: "outils" },
+        k.matiere ? el("a", { class: "btn", href: "#/revision?m=" + encodeURIComponent(k.matiere), text: "🔁 Réviser les flashcards" }) : null,
+        k.matiere ? el("a", { class: "btn secondaire", href: "#/examen?m=" + encodeURIComponent(k.matiere), text: "🎯 Examen blanc" }) : null,
+        moi.role === "admin" ? el("a", { class: "btn secondaire", href: "#/admin/reglages?o=controles&id=" + k.id, text: "Modifier" }) : null),
+      el("h2", { text: `📚 À réviser (${jointes.length})` }),
+      jointes.length ? el("ul", { class: "cartes" }, jointes.sort(parChapitre).map(carte)) : el("p", { class: "vide", text: "Pas de fiche jointe pour ce contrôle." }),
+      autres.length ? el("details", { class: "filtre-tags" }, el("summary", { text: `Autres fiches de ${k.matiere} (${autres.length})` }),
+        el("ul", { class: "cartes" }, autres.sort(parChapitre).map(carte))) : null);
+  }
+
+  // ---------- admin : annonces et contrôles
+  const EMOJIS = ["📝", "🧪", "📊", "💻", "🌐", "🗄️", "🔐", "⚖️", "📚", "🇬🇧", "🧮", "🗣️", "🎤", "🏁", "⏰", "🔥"];
+
+  function zoneMarkdown(id, valeur, poser, rows = 6) {
+    const ta = el("textarea", { id, rows: String(rows), maxlength: "4000" });
+    ta.value = valeur || "";
+    const apercu = el("div", { class: "md-apercu", "aria-live": "polite" });
+    const maj = () => { apercu.replaceChildren(ta.value.trim() ? markdown(ta.value) : el("p", { class: "vide", text: "L'aperçu s'affiche ici." })); poser(ta.value); };
+    ta.addEventListener("input", maj);
+    const entourer = (avant, apres = avant, defaut = "texte") => {
+      const d = ta.selectionStart, f = ta.selectionEnd, sel = ta.value.slice(d, f) || defaut;
+      ta.setRangeText(avant + sel + apres, d, f, "end");
+      ta.focus(); ta.setSelectionRange(d + avant.length, d + avant.length + sel.length); maj();
+    };
+    const prefixer = p => {
+      const d = ta.value.lastIndexOf("\n", ta.selectionStart - 1) + 1;
+      ta.setRangeText(p, d, d, "end"); ta.focus(); maj();
+    };
+    const outils = [["B", "Gras", () => entourer("**")], ["I", "Italique", () => entourer("*")], ["</>", "Code", () => entourer("`")],
+      ["🔗", "Lien", () => entourer("[", "](https://)", "texte du lien")], ["H", "Titre", () => prefixer("## ")],
+      ["•", "Liste", () => prefixer("- ")], ["1.", "Liste numérotée", () => prefixer("1. ")], ["❝", "Citation", () => prefixer("> ")]];
+    maj();
+    return el("div", { class: "md-editeur" },
+      el("div", { class: "md-outils", role: "toolbar", "aria-label": "Mise en forme" },
+        outils.map(([t, n, f]) => el("button", { type: "button", class: "md-btn", title: n, "aria-label": n, text: t, onclick: f }))),
+      el("div", { class: "md-cote" }, ta, apercu),
+      el("details", { class: "md-aide" }, el("summary", { text: "Aide markdown" }),
+        el("p", { class: "vide", text: "**gras**, *italique*, `code`, [lien](https://…), lignes commençant par « - » (liste), « 1. », « ## » (titre), « > » (citation). Ligne vide = nouveau paragraphe." })));
+  }
+
+  async function adminReglages(params = new URLSearchParams()) {
+    const etat = await api("admin/reglages");
+    const liste = await fiches();
+    const onglet = ["controles", "site"].includes(params.get("o")) ? params.get("o") : "annonces";
+    const msg = el("p", { role: "status" });
+    const statut = (t, ok) => { msg.className = ok ? "ok" : "erreur"; msg.textContent = t; };
+    const sauver = async (texteOk) => {
+      try {
+        await api("admin/reglages", { method: "POST", body: JSON.stringify(etat) });
+        cacheReglages = null;
+        Object.assign(etat, await api("admin/reglages"));
+        statut(texteOk, true); return true;
+      } catch (e) { statut(e.message); return false; }
+    };
+    const zone = el("div", {});
+    const auj = jourISO();
+
+    async function reglagesSite() {
+      const c = await api("config");
+      const nom = el("input", { id: "sn", maxlength: "60", required: true, value: c.nom, placeholder: "Boodle - BTS SIO" });
+      const g = el("input", { id: "sg", maxlength: "30", required: true, value: c.groupe, placeholder: "Bloc, UE, Module…" });
+      const gs = el("input", { id: "sgs", maxlength: "30", required: true, value: c.groupes, placeholder: "Blocs, UE, Modules…" });
+      const form = el("form", { class: "form large adm-form" },
+        el("h2", { text: "⚙️ Réglages du site" }),
+        el("label", { for: "sn", text: "Nom du site (onglet du navigateur et logo)" }), nom,
+        el("p", { class: "vide", text: "Astuce : « Boodle - BTS SIO » affiche « Boodle » puis « BTS SIO » en couleur dans le logo." }),
+        el("div", { class: "grille-2" },
+          el("div", {}, el("label", { for: "sg", text: "Nom d'un regroupement de matières" }), g),
+          el("div", {}, el("label", { for: "sgs", text: "Au pluriel" }), gs)),
+        el("p", { class: "vide", text: "Utilisé pour la vue « Voir par … » (le champ « bloc » des fiches)." }),
+        el("button", { type: "submit", class: "btn", text: "Enregistrer" }),
+        el("p", { class: "vide", text: `Boodle v${c.version}` }));
+      form.addEventListener("submit", async ev => {
+        ev.preventDefault();
+        try {
+          await api("admin/config", { method: "POST", body: JSON.stringify({ nom: nom.value, groupe: g.value, groupes: gs.value }) });
+          appliquerConfig(await api("config"));
+          statut("Réglages enregistrés ✓", true);
+        } catch (e) { statut(e.message); }
+      });
+      zone.replaceChildren(form);
+    }
+
+    function listeAnnonces() {
+      zone.replaceChildren(
+        el("div", { class: "outils" }, el("button", { type: "button", class: "btn", text: "+ Nouvelle annonce", onclick: () => formAnnonce(null) })),
+        etat.annonces.length ? el("ul", { class: "adm-liste" }, etat.annonces.map((a, k) => el("li", { class: "adm-item" + (a.fin && a.fin < auj ? " expiree" : "") },
+          el("div", { class: "adm-tete" },
+            el("strong", {}, a.epingle ? "📌 " : "", a.titre || "(sans titre)"),
+            el("span", { class: "badge", text: NOMS_NIVEAU[a.niveau] }),
+            el("span", { class: "vide", text: `${dateFr(a.date)}${a.fin ? " → " + dateFr(a.fin) : ""}${a.fin && a.fin < auj ? " · expirée" : ""}` })),
+          el("div", { class: "encadre annonce " + a.niveau }, markdown(a.texte)),
+          el("div", { class: "boutons" },
+            el("button", { type: "button", class: "btn secondaire petit", text: "Modifier", onclick: () => formAnnonce(k) }),
+            el("button", { type: "button", class: "btn secondaire petit", text: a.epingle ? "Désépingler" : "📌 Épingler", onclick: async () => { a.epingle = !a.epingle; if (await sauver("Enregistré ✓")) listeAnnonces(); } }),
+            el("button", { type: "button", class: "btn danger petit", text: "Supprimer", onclick: async () => { if (!confirm("Supprimer cette annonce ?")) return; etat.annonces.splice(k, 1); if (await sauver("Annonce supprimée")) listeAnnonces(); } })))))
+          : el("p", { class: "vide", text: "Aucune annonce. Elles s'affichent en haut de l'accueil." }));
+    }
+
+    function formAnnonce(k) {
+      const a = k === null ? { titre: "", texte: "", niveau: "info", epingle: false, fin: "", date: auj } : { ...etat.annonces[k] };
+      const titre = el("input", { id: "at", maxlength: "100", placeholder: "Ex. : Sortie au salon de la cybersécurité", value: a.titre });
+      const niveau = el("select", { id: "an" }, Object.entries(NOMS_NIVEAU).map(([v, n]) => el("option", { value: v, text: n }))); niveau.value = a.niveau;
+      const fin = el("input", { id: "af", type: "date", value: a.fin });
+      const ep = el("input", { id: "ae", type: "checkbox" }); ep.checked = a.epingle;
+      const form = el("form", { class: "form large adm-form" },
+        el("h2", { text: k === null ? "Nouvelle annonce" : "Modifier l'annonce" }),
+        el("label", { for: "at", text: "Titre (facultatif)" }), titre,
+        el("label", { for: "ax", text: "Message" }), zoneMarkdown("ax", a.texte, v => { a.texte = v; }),
+        el("div", { class: "grille-2" },
+          el("div", {}, el("label", { for: "an", text: "Style" }), niveau),
+          el("div", {}, el("label", { for: "af", text: "Masquer après le (facultatif)" }), fin)),
+        el("div", { class: "champ case" }, ep, el("label", { for: "ae", text: "📌 Épingler en haut" })),
+        el("div", { class: "outils" }, el("button", { type: "submit", class: "btn", text: "Publier" }),
+          el("button", { type: "button", class: "btn secondaire", text: "Annuler", onclick: listeAnnonces })));
+      form.addEventListener("submit", async ev => {
+        ev.preventDefault();
+        Object.assign(a, { titre: titre.value, niveau: niveau.value, fin: fin.value, epingle: ep.checked });
+        if (!a.texte.trim()) return statut("Écris un message.");
+        const avant = etat.annonces.slice();
+        if (k === null) etat.annonces.unshift(a); else etat.annonces[k] = a;
+        if (await sauver("Annonce publiée ✓")) listeAnnonces(); else etat.annonces = avant;
+      });
+      zone.replaceChildren(form);
+      titre.focus();
+    }
+
+    function listeControles() {
+      zone.replaceChildren(
+        el("div", { class: "outils" }, el("button", { type: "button", class: "btn", text: "+ Nouveau contrôle", onclick: () => formControle(null) })),
+        etat.controles.length ? el("ul", { class: "adm-liste" }, etat.controles.map((c, k) => el("li", { class: "adm-item" + (c.date < auj ? " expiree" : "") },
+          carteControle(c),
+          el("div", { class: "vide", text: `${c.fiches.length} fiche(s) jointe(s)` + (c.description ? " · avec description" : "") }),
+          el("div", { class: "boutons" },
+            el("button", { type: "button", class: "btn secondaire petit", text: "Modifier", onclick: () => formControle(k) }),
+            el("button", { type: "button", class: "btn secondaire petit", text: "Dupliquer", onclick: () => formControle(null, { ...c, id: "", fiches: c.fiches.slice() }) }),
+            el("button", { type: "button", class: "btn danger petit", text: "Supprimer", onclick: async () => { if (!confirm("Supprimer ce contrôle ?")) return; etat.controles.splice(k, 1); if (await sauver("Contrôle supprimé")) listeControles(); } })))))
+          : el("p", { class: "vide", text: "Aucun contrôle. Ils s'affichent sur l'accueil avec un compte à rebours." }));
+    }
+
+    function formControle(k, modele) {
+      const c = modele || (k === null ? { emoji: "📝", libelle: "", matiere: "", date: "", heure: "", description: "", fiches: [] } : { ...etat.controles[k], fiches: etat.controles[k].fiches.slice() });
+      const matieres = [...new Set(liste.map(f => f.matiere))].sort((a, b) => a.localeCompare(b, "fr"));
+      const emoji = el("input", { id: "ce", maxlength: "16", value: c.emoji, class: "emoji-champ" });
+      const choixEmoji = el("div", { class: "emojis", role: "group", "aria-label": "Choisir un émoji" }, EMOJIS.map(e =>
+        el("button", { type: "button", class: "emoji-btn", text: e, "aria-label": e, onclick: () => { emoji.value = e; } })));
+      const libelle = el("input", { id: "cl", maxlength: "120", placeholder: "Ex. : DS n°2 – Modèle OSI", value: c.libelle });
+      const matiere = el("input", { id: "cm", list: "cm-liste", maxlength: "80", value: c.matiere, placeholder: "Maths, Anglais…" });
+      const date = el("input", { id: "cd", type: "date", required: true, value: c.date });
+      const heure = el("input", { id: "ch", type: "time", value: c.heure });
+      const recherche = el("input", { id: "cr", type: "search", placeholder: "Filtrer les fiches…" });
+      const choisies = el("div", { class: "jointes" });
+      const listeF = el("div", { class: "choix-fiches" });
+      const dessinerChoisies = () => choisies.replaceChildren(...(c.fiches.length ? c.fiches.map(fid => {
+        const f = liste.find(x => x.id === fid);
+        return el("span", { class: "puce" }, f ? `${ICONES_GENRE[f.genre || "fiche"]} ${f.titre}` : fid,
+          el("button", { type: "button", class: "link", "aria-label": "Retirer", text: "✕", onclick: () => { c.fiches = c.fiches.filter(x => x !== fid); dessinerChoisies(); dessinerListe(); } }));
+      }) : [el("span", { class: "vide", text: "Aucune fiche jointe." })]));
+      const dessinerListe = () => {
+        const q = norm(recherche.value), m = matiere.value.trim();
+        const fs = liste.filter(f => (!m || f.matiere === m || !matieres.includes(m)) && (!q || norm(f.titre + " " + (f.chapitre || "") + " " + (f.prof || "")).includes(q)))
+          .sort((a, b) => (a.matiere + a.chapitre + a.titre).localeCompare(b.matiere + b.chapitre + b.titre, "fr", { numeric: true }));
+        listeF.replaceChildren(...(fs.length ? grouper(fs, "chapitre").map(([chap, gs]) => el("fieldset", {},
+          el("legend", {}, chap === "Autre" ? "Divers" : chap, " ",
+            el("button", { type: "button", class: "link petit-lien", text: "tout cocher", onclick: () => { gs.forEach(f => { if (!c.fiches.includes(f.id)) c.fiches.push(f.id); }); dessinerChoisies(); dessinerListe(); } })),
+          gs.map(f => {
+            const cb = el("input", { type: "checkbox", id: "cf-" + f.id }); cb.checked = c.fiches.includes(f.id);
+            cb.addEventListener("change", () => { c.fiches = cb.checked ? [...c.fiches, f.id] : c.fiches.filter(x => x !== f.id); dessinerChoisies(); });
+            return el("div", { class: "champ case" }, cb, el("label", { for: "cf-" + f.id }, ICONES_GENRE[f.genre || "fiche"] + " ", f.titre, f.prof ? el("small", { class: "vide", text: " · " + f.prof }) : null));
+          }))) : [el("p", { class: "vide", text: "Aucune fiche ne correspond." })]));
+      };
+      recherche.addEventListener("input", dessinerListe);
+      matiere.addEventListener("input", dessinerListe);
+      dessinerChoisies(); dessinerListe();
+      const form = el("form", { class: "form large adm-form" },
+        el("h2", { text: k === null ? "Nouveau contrôle" : "Modifier le contrôle" }),
+        el("div", { class: "grille-emoji" }, el("div", {}, el("label", { for: "ce", text: "Émoji" }), emoji), choixEmoji),
+        el("label", { for: "cl", text: "Libellé (facultatif)" }), libelle,
+        el("label", { for: "cm", text: "Matière" }), matiere, el("datalist", { id: "cm-liste" }, matieres.map(m => el("option", { value: m }))),
+        el("div", { class: "grille-2" },
+          el("div", {}, el("label", { for: "cd", text: "Date" }), date),
+          el("div", {}, el("label", { for: "ch", text: "Heure (facultatif)" }), heure)),
+        el("label", { for: "cx", text: "Description (ce qui tombe, consignes, documents autorisés…)" }), zoneMarkdown("cx", c.description, v => { c.description = v; }, 5),
+        el("h3", { text: "📚 Fiches utiles pour ce contrôle" }), choisies,
+        el("label", { for: "cr", class: "sr", text: "Filtrer les fiches" }), recherche, listeF,
+        el("div", { class: "outils" }, el("button", { type: "submit", class: "btn", text: "Enregistrer" }),
+          el("button", { type: "button", class: "btn secondaire", text: "Annuler", onclick: listeControles })));
+      form.addEventListener("submit", async ev => {
+        ev.preventDefault();
+        Object.assign(c, { emoji: emoji.value.trim() || "📝", libelle: libelle.value, matiere: matiere.value, date: date.value, heure: heure.value });
+        const avant = etat.controles.slice();
+        if (k === null) etat.controles.push(c); else etat.controles[k] = c;
+        if (await sauver("Contrôle enregistré ✓")) listeControles(); else etat.controles = avant;
+      });
+      zone.replaceChildren(form);
+      libelle.focus();
+    }
+
+    const sous = el("nav", { class: "seg", "aria-label": "Réglages" },
+      [["annonces", `📣 Annonces (${etat.annonces.length})`], ["controles", `📅 Contrôles (${etat.controles.length})`], ["site", "⚙️ Site"]].map(([o, n]) =>
+        el("a", { href: "#/admin/reglages?o=" + o, "aria-current": o === onglet ? "page" : null, text: n })));
+    vider(el("h1", { text: "Administration" }), onglets("reglages"), sous, msg, zone);
+    if (onglet === "annonces") listeAnnonces();
+    else if (onglet === "site") reglagesSite();
+    else {
+      listeControles();
+      const id = params.get("id");
+      const k = etat.controles.findIndex(x => x.id === id);
+      if (id && k >= 0) formControle(k);
+    }
+  }
+
+  // ---------- éditeur visuel (formulaire) : modifie l'objet fiche puis appelle change()
+  const NOMS_BLOCS = { titre: "Titre", paragraphe: "Paragraphe", liste: "Liste", definition: "Définition", encadre: "Encadré", tableau: "Tableau",
+    code: "Code", image: "Image", pdf: "PDF", quiz: "Quiz", flashcards: "Flashcards", carte_mentale: "Carte mentale" };
+  let nChamp = 0;
+  function champ(label, valeur, poser, opts = {}) {
+    const id = "ch" + (++nChamp);
+    let input;
+    if (opts.choix) {
+      input = el("select", { id }, opts.choix.map(([v, n]) => el("option", { value: v, text: n })));
+      input.value = valeur ?? opts.choix[0][0];
+    } else if (opts.case) {
+      input = el("input", { id, type: "checkbox" });
+      input.checked = !!valeur;
+    } else if (opts.lignes) {
+      input = el("textarea", { id, rows: String(opts.lignes), spellcheck: opts.code ? "false" : "true", class: opts.code ? "mono" : null });
+      input.value = valeur ?? "";
+    } else {
+      input = el("input", { id, type: opts.type || "text", placeholder: opts.aide || null });
+      input.value = valeur ?? "";
+    }
+    input.addEventListener(opts.case || opts.choix ? "change" : "input", () => poser(opts.case ? input.checked : input.value));
+    return el("div", { class: "champ" + (opts.case ? " case" : "") + (opts.large ? " large" : "") },
+      opts.case ? [input, el("label", { for: id, text: label })] : [el("label", { for: id, text: label }), input],
+      opts.note ? el("small", { class: "vide", text: opts.note }) : null);
+  }
+  const versLignes = t => t.split("\n").map(x => x.trim()).filter(Boolean);
+  const cellules = l => l.split("|").map(c => c.trim() || "—");
+
+  function arbreVersTexte(n, niv = 0) {
+    return ["  ".repeat(niv) + n.texte, ...(n.enfants || []).map(e => arbreVersTexte(e, niv + 1))].join("\n");
+  }
+  function texteVersArbre(t) {
+    const lignes = t.split("\n").filter(l => l.trim());
+    if (!lignes.length) return { texte: "Sujet", enfants: [] };
+    const racine = { texte: lignes[0].trim(), enfants: [] };
+    const pile = [{ niv: -1, n: racine }];
+    for (const l of lignes.slice(1)) {
+      const niv = Math.floor((l.length - l.trimStart().length) / 2);
+      const n = { texte: l.trim(), enfants: [] };
+      while (pile.length > 1 && pile[pile.length - 1].niv >= niv) pile.pop();
+      pile[pile.length - 1].n.enfants.push(n);
+      pile.push({ niv, n });
+    }
+    return racine;
+  }
+
+  function editeurQuestions(b, change) {
+    const zone = el("div", { class: "sous-liste" });
+    const dessiner = () => {
+      zone.replaceChildren(...b.questions.map((q, k) => el("div", { class: "sous-item" },
+        el("div", { class: "sous-tete" }, el("strong", { text: `Question ${k + 1}` }),
+          el("button", { type: "button", class: "link petit-lien", text: "Retirer", onclick: () => { b.questions.splice(k, 1); change(); dessiner(); } })),
+        champ("Question", q.question, v => { q.question = v; change(); }, { large: true }),
+        champ("Choix (un par ligne, vide = question ouverte)", (q.choix || []).join("\n"), v => { const c = versLignes(v); if (c.length) q.choix = c; else delete q.choix; change(); }, { lignes: 3 }),
+        champ("Réponse / explication", q.reponse, v => { q.reponse = v; change(); }, { lignes: 2 }))),
+        el("button", { type: "button", class: "btn secondaire petit", text: "+ Question", onclick: () => { b.questions.push({ question: "", choix: ["", ""], reponse: "" }); change(); dessiner(); } }));
+    };
+    dessiner();
+    return zone;
+  }
+
+  function editeurBloc(b, change) {
+    const c = (lab, cle, opts) => champ(lab, b[cle], v => { if (v === "" && opts && opts.facultatif) delete b[cle]; else b[cle] = opts && opts.nombre ? Number(v) : v; change(); }, opts);
+    switch (b.type) {
+      case "titre": return [c("Texte", "texte", { large: true }), c("Niveau", "niveau", { choix: [["2", "Grand"], ["3", "Moyen"], ["4", "Petit"]], nombre: true })];
+      case "paragraphe": return [c("Texte", "texte", { lignes: 4, large: true, note: "**gras**, *italique*, `code` ; ligne vide = nouveau paragraphe" })];
+      case "definition": return [c("Terme", "terme"), c("Définition", "texte", { lignes: 3, large: true })];
+      case "encadre": return [c("Style", "style", { choix: [["astuce", "💡 Astuce"], ["attention", "⚠️ Attention"], ["info", "ℹ️ Info"], ["note", "📝 Note"], ["definition", "📘 Définition"], ["resume", "📌 Résumé"]] }),
+        c("Titre (facultatif)", "titre", { facultatif: true }), c("Texte", "texte", { lignes: 3, large: true })];
+      case "liste": return [champ("Éléments (un par ligne)", (b.items || []).join("\n"), v => { b.items = versLignes(v); change(); }, { lignes: 4, large: true }),
+        c("Liste numérotée", "ordonnee", { case: true })];
+      case "code": return [c("Langage", "langage", { aide: "bash, sql, csharp…" }), c("Code", "texte", { lignes: 6, large: true, code: true })];
+      case "image": return [c("Fichier", "fichier", { aide: "schema.png" }), c("Texte alternatif", "alt", { large: true }), c("Légende (facultatif)", "legende", { facultatif: true, large: true })];
+      case "pdf": return [c("Fichier", "fichier", { aide: "texte.pdf" }), c("Titre", "titre", { large: true }), c("Légende (facultatif)", "legende", { facultatif: true, large: true })];
+      case "tableau": return [champ("En-têtes (séparés par |)", (b.entetes || []).join(" | "), v => { b.entetes = cellules(v); change(); }, { large: true }),
+        champ("Lignes (une par ligne, cellules séparées par |)", (b.lignes || []).map(l => l.join(" | ")).join("\n"), v => { b.lignes = versLignes(v).map(cellules); change(); }, { lignes: 5, large: true, code: true, note: "Cellule vide → « — » automatiquement" })];
+      case "flashcards": return [c("Titre (facultatif)", "titre", { facultatif: true }),
+        champ("Cartes : une par ligne, « question :: réponse »", (b.cartes || []).map(k => `${k.recto} :: ${k.verso}`).join("\n"), v => {
+          b.cartes = versLignes(v).map(l => { const [r, ...s] = l.split("::"); return { recto: r.trim(), verso: s.join("::").trim() }; }); change();
+        }, { lignes: 6, large: true })];
+      case "carte_mentale": return [c("Titre (facultatif)", "titre", { facultatif: true }),
+        champ("Arbre : 1re ligne = sujet, 2 espaces de retrait par niveau", arbreVersTexte(b.racine || { texte: "Sujet" }), v => { b.racine = texteVersArbre(v); change(); }, { lignes: 10, large: true, code: true })];
+      case "quiz": return [editeurQuestions(b, change)];
+      default: return [el("p", { class: "vide", text: "Type inconnu : modifie-le en JSON." })];
+    }
+  }
+
+  function editeurVisuel(f, change) {
+    const racine = el("div", { class: "visuel" });
+    const meta = el("fieldset", { class: "meta-fiche" }, el("legend", { text: "Infos de la fiche" }),
+      champ("Titre", f.titre, v => { f.titre = v; change(); }, { large: true }),
+      champ("Identifiant (url)", f.id, v => { f.id = v; change(); }, { aide: "matiere-prof-chapitre" }),
+      champ("Type", f.genre || "fiche", v => { f.genre = v; change(); }, { choix: Object.entries(NOMS_GENRE) }),
+      champ("Matière", f.matiere, v => { f.matiere = v; change(); }),
+      champ("Prof", f.prof, v => { f.prof = v; change(); }),
+      champ("Chapitre", f.chapitre, v => { f.chapitre = v; change(); }),
+      champ(CONFIG.groupe, f.bloc, v => { f.bloc = v; change(); }),
+      champ("Étiquettes (séparées par des virgules)", (f.tags || []).join(", "), v => { f.tags = v.split(",").map(x => x.trim()).filter(Boolean); change(); }, { large: true }),
+      champ("Sources (une par ligne)", (f.sources || []).join("\n"), v => { f.sources = versLignes(v); change(); }, { lignes: 2, large: true }));
+    const blocs = el("div", { class: "blocs-ed" });
+    const dessiner = () => {
+      if (!Array.isArray(f.blocs)) f.blocs = [];
+      blocs.replaceChildren(...f.blocs.map((b, k) => {
+        const bouge = d => { const j = k + d; if (j < 0 || j >= f.blocs.length) return; [f.blocs[k], f.blocs[j]] = [f.blocs[j], f.blocs[k]]; change(); dessiner(); };
+        const horsCours = el("div", { class: "hors-ed" },
+          champ("Info hors cours", b.hors_cours, v => { if (v) b.hors_cours = true; else { delete b.hors_cours; delete b.source; } change(); dessiner(); }, { case: true }),
+          b.hors_cours ? champ("Source", b.source, v => { b.source = v; change(); }, { large: true }) : null);
+        return el("fieldset", { class: "bloc-ed" + (b.hors_cours ? " hors" : "") },
+          el("legend", {}, `${k + 1}. ${NOMS_BLOCS[b.type] || b.type}`),
+          el("div", { class: "bloc-outils" },
+            el("button", { type: "button", class: "btn secondaire petit", "aria-label": "Monter", text: "↑", disabled: k === 0 ? true : null, onclick: () => bouge(-1) }),
+            el("button", { type: "button", class: "btn secondaire petit", "aria-label": "Descendre", text: "↓", disabled: k === f.blocs.length - 1 ? true : null, onclick: () => bouge(1) }),
+            el("button", { type: "button", class: "btn danger petit", text: "Supprimer", onclick: () => { if (confirm("Supprimer ce bloc ?")) { f.blocs.splice(k, 1); change(); dessiner(); } } })),
+          editeurBloc(b, change), horsCours);
+      }));
+    };
+    dessiner();
+    racine.redessiner = dessiner;
+    racine.append(meta, el("h2", { text: "Contenu" }), blocs);
+    return racine;
+  }
+
+  // ---------- mon compte
+  function pageCompte() {
+    titrer("Mon compte");
+    const msg = el("p", { role: "status" });
+    const ancien = el("input", { id: "a", type: "password", autocomplete: "current-password", required: true });
+    const nouveau = el("input", { id: "n", type: "password", autocomplete: "new-password", minlength: "12", required: true });
+    const form = el("form", { class: "form" },
+      el("h1", { text: "Mon compte" }),
+      el("p", { class: "vide", text: `${moi.nom} (${moi.username}) · ${moi.role}` }),
+      el("p", {}, el("a", { href: "#/demandes", text: "Mes demandes" }), " · ", el("a", { href: "#/proposer", text: "Proposer une fiche" })),
+      el("div", { class: "encadre info" }, el("strong", { text: "📱 Installer l'appli sur ton téléphone" }),
+        invitationInstall ? el("p", {}, el("button", { type: "button", class: "btn petit", text: "Installer maintenant", onclick: async () => { invitationInstall.prompt(); invitationInstall = null; } })) : null,
+        el("p", { text: "Android (Chrome) : menu ⋮ → « Installer l'application »." }),
+        el("p", { text: "iPhone (Safari) : bouton Partager → « Sur l'écran d'accueil »." })),
+      el("label", { for: "a", text: "Mot de passe actuel" }), ancien,
+      el("label", { for: "n", text: "Nouveau mot de passe (12 caractères min.)" }), nouveau,
+      el("button", { class: "btn", type: "submit", text: "Changer le mot de passe" }), msg);
+    form.addEventListener("submit", async ev => {
+      ev.preventDefault();
+      try {
+        await api("moi/motdepasse", { method: "POST", body: JSON.stringify({ ancien: ancien.value, nouveau: nouveau.value }) });
+        msg.className = "ok"; msg.textContent = "Mot de passe changé ✓";
+        form.reset();
+      } catch (e) { msg.className = "erreur"; msg.textContent = e.message; }
+    });
+    const pseudo = el("input", { id: "ps", maxlength: "24", placeholder: "Ex. : Le roi du SQL", value: moi.pseudo || "" });
+    const cl = el("input", { id: "pc", type: "checkbox" }); cl.checked = !!moi.classement;
+    const msgP = el("p", { role: "status" });
+    const formP = el("form", { class: "form" },
+      el("h2", { text: "🏆 Classement du défi" }),
+      el("p", { class: "vide", text: "Par défaut tu apparais « Anonyme ». Ton vrai nom n'est jamais affiché." }),
+      el("label", { for: "ps", text: "Pseudo" }), pseudo,
+      el("div", { class: "champ case" }, cl, el("label", { for: "pc", text: "Afficher mon pseudo dans le classement" })),
+      el("button", { class: "btn", type: "submit", text: "Enregistrer" }), msgP);
+    formP.addEventListener("submit", async ev => {
+      ev.preventDefault();
+      try {
+        await api("moi/profil", { method: "POST", body: JSON.stringify({ pseudo: pseudo.value, classement: cl.checked }) });
+        moi.pseudo = pseudo.value.trim(); moi.classement = cl.checked ? 1 : 0;
+        msgP.className = "ok"; msgP.textContent = "Enregistré ✓";
+      } catch (e) { msgP.className = "erreur"; msgP.textContent = e.message; }
+    });
+    vider(form, formP);
+  }
+
+  // ---------- admin
+  function onglets(actif) {
+    const o = [["demandes", "Demandes"], ["commentaires", "Commentaires"], ["comptes", "Comptes"], ["fiches", "Fiches"], ["stats", "Stats"], ["reglages", "Annonces & contrôles"], ["journal", "Journal"]];
+    return el("nav", { class: "seg onglets", "aria-label": "Admin" },
+      o.map(([k, n]) => el("a", { href: "#/admin/" + k, "aria-current": k === actif ? "page" : null, text: n })));
+  }
+
+  function dateHeure(ts) {
+    return ts ? new Date(ts * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "jamais";
+  }
+
+  function afficherMdp(zone, username, mdp) {
+    zone.replaceChildren(el("div", { class: "encadre attention" },
+      el("strong", { text: `Mot de passe de ${username} (affiché une seule fois)` }),
+      el("p", {}, el("code", { class: "mdp", text: mdp })),
+      el("p", { text: "Transmets-le en main propre, il pourra le changer dans « Mon compte »." })));
+  }
+
+  async function pageAdmin(onglet, params) {
+    titrer("Admin");
+    if (onglet === "demandes") return adminDemandes(params);
+    if (onglet === "commentaires") return adminCommentaires();
+    if (onglet === "fiches") return adminFiches();
+    if (onglet === "journal") return adminJournal();
+    if (onglet === "stats") return adminStats();
+    if (onglet === "reglages") return adminReglages(params);
+    return adminComptes();
+  }
+
+  async function adminComptes() {
+    const { comptes } = await api("admin/comptes");
+    const zoneMdp = el("div", { "aria-live": "polite" });
+    const msg = el("p", { class: "erreur", role: "alert" });
+    const action = async (u, corps, suppr) => {
+      msg.textContent = "";
+      try {
+        const r = await api(`admin/comptes/${encodeURIComponent(u)}${suppr ? "/supprimer" : ""}`, { method: "POST", body: JSON.stringify(corps) });
+        await adminComptes();
+        if (r.mot_de_passe) afficherMdp(document.getElementById("zone-mdp"), u, r.mot_de_passe);
+      } catch (e) { msg.textContent = e.message; }
+    };
+    const lignes = comptes.map(c => el("li", { class: "compte" + (c.actif ? "" : " inactif") },
+      el("div", {}, el("strong", { text: c.nom }), " ", el("code", { text: c.username }),
+        el("span", { class: "badge " + (c.role === "admin" ? "def" : ""), text: c.role }),
+        c.actif ? null : el("span", { class: "badge hors", text: "désactivé" }),
+        el("div", { class: "vide", text: "Dernière connexion : " + dateHeure(c.derniere_connexion) })),
+      el("div", { class: "boutons" },
+        el("button", { type: "button", class: "btn secondaire petit", text: c.actif ? "Désactiver" : "Activer", onclick: () => action(c.username, { actif: !c.actif }) }),
+        el("button", { type: "button", class: "btn secondaire petit", text: c.role === "admin" ? "Passer lecteur" : "Passer admin", onclick: () => action(c.username, { role: c.role === "admin" ? "lecteur" : "admin" }) }),
+        el("button", { type: "button", class: "btn secondaire petit", text: "Nouveau mot de passe", onclick: () => { if (confirm(`Générer un nouveau mot de passe pour ${c.username} ? Ses sessions seront fermées.`)) action(c.username, { reinitialiser_mdp: true }); } }),
+        el("button", { type: "button", class: "btn danger petit", text: "Supprimer", onclick: () => { if (confirm(`Supprimer définitivement le compte ${c.username} ?`)) action(c.username, {}, true); } }))));
+    const u = el("input", { id: "nu", required: true, autocapitalize: "none", pattern: "[a-z0-9_.\\-]{2,32}", placeholder: "prenom.nom" });
+    const nom = el("input", { id: "nn", required: true, placeholder: "Prénom Nom" });
+    const role = el("select", { id: "nr" }, el("option", { value: "lecteur", text: "Lecteur" }), el("option", { value: "admin", text: "Admin" }));
+    const form = el("form", { class: "form large" }, el("h2", { text: "Créer un compte" }),
+      el("label", { for: "nu", text: "Identifiant" }), u,
+      el("label", { for: "nn", text: "Nom affiché" }), nom,
+      el("label", { for: "nr", text: "Rôle" }), role,
+      el("p", { class: "vide", text: "Un mot de passe solide est généré automatiquement." }),
+      el("button", { class: "btn", type: "submit", text: "Créer" }));
+    form.addEventListener("submit", async ev => {
+      ev.preventDefault();
+      msg.textContent = "";
+      try {
+        const r = await api("admin/comptes", { method: "POST", body: JSON.stringify({ username: u.value, nom: nom.value, role: role.value }) });
+        const nomU = u.value.trim().toLowerCase();
+        await adminComptes();
+        afficherMdp(document.getElementById("zone-mdp"), nomU, r.mot_de_passe);
+      } catch (e) { msg.textContent = e.message; }
+    });
+    zoneMdp.id = "zone-mdp";
+    vider(el("h1", { text: "Administration" }), onglets("comptes"), msg, zoneMdp,
+      el("ul", { class: "comptes" }, lignes), form);
+  }
+
+  async function adminFiches() {
+    cacheFiches = null;
+    const liste = await fiches();
+    const { erreurs } = await api("erreurs");
+    vider(el("h1", { text: "Administration" }), onglets("fiches"),
+      el("div", { class: "outils" }, el("a", { class: "btn", href: "#/admin/fiche", text: "+ Nouvelle fiche" })),
+      erreurs.length ? el("aside", { class: "encadre attention" }, el("strong", { text: `${erreurs.length} fiche(s) invalide(s), non affichée(s)` }),
+        el("ul", {}, erreurs.map(e => el("li", { text: e })))) : null,
+      el("ul", { class: "resultats" }, liste.sort((a, b) => (a.matiere + a.titre).localeCompare(b.matiere + b.titre, "fr", { numeric: true })).map(f =>
+        el("li", {}, el("a", { href: "#/admin/fiche/" + encodeURIComponent(f.id) },
+          el("strong", { text: f.titre }), el("span", { class: "badge genre", text: NOMS_GENRE[f.genre || "fiche"] }),
+          el("div", { class: "extrait", text: [f.matiere, f.prof, f.chapitre, f.id].filter(Boolean).join(" · ") }))))));
+  }
+
+  async function adminJournal() {
+    const { journal } = await api("admin/journal");
+    vider(el("h1", { text: "Administration" }), onglets("journal"),
+      el("div", { class: "table-wrap" }, el("table", {},
+        el("thead", {}, el("tr", {}, ["Date", "Par", "Action", "Détail"].map(h => el("th", { scope: "col", text: h })))),
+        el("tbody", {}, journal.map(j => el("tr", {}, [dateHeure(j.ts), j.auteur, j.action, j.cible].map(c => el("td", { text: c }))))))));
+  }
+
+  const MODELES_BLOCS = {
+    titre: { type: "titre", texte: "Titre de section", niveau: 2 },
+    paragraphe: { type: "paragraphe", texte: "Texte avec **gras** et `code`." },
+    liste: { type: "liste", ordonnee: false, items: ["Point 1", "Point 2"] },
+    definition: { type: "definition", terme: "Terme", texte: "Définition." },
+    encadre: { type: "encadre", style: "astuce", titre: "", texte: "Astuce." },
+    tableau: { type: "tableau", entetes: ["Colonne 1", "Colonne 2"], lignes: [["a", "b"]] },
+    code: { type: "code", langage: "bash", texte: "commande" },
+    image: { type: "image", fichier: "nom-image.png", alt: "Description de l'image", legende: "" },
+    pdf: { type: "pdf", fichier: "document.pdf", titre: "Titre du document", legende: "" },
+    quiz: { type: "quiz", questions: [{ question: "Question ?", choix: ["A", "B"], reponse: "Réponse." }] },
+    flashcards: { type: "flashcards", titre: "", cartes: [{ recto: "Question", verso: "Réponse" }] },
+    carte_mentale: { type: "carte_mentale", titre: "", racine: { texte: "Sujet", enfants: [{ texte: "Idée 1", enfants: [] }, { texte: "Idée 2", enfants: [] }] } },
+    hors_cours: { type: "paragraphe", hors_cours: true, source: "D'où vient l'info", texte: "Info hors cours." },
+  };
+
+  async function pageEditeur(id) {
+    titrer((id ? "Modifier" : "Nouvelle fiche"));
+    let source, images = [];
+    if (id) {
+      const r = await api(`admin/fiches/${encodeURIComponent(id)}/source`);
+      source = r.source; images = r.images;
+    } else {
+      source = JSON.stringify({ id: "matiere-prof-chapitre", titre: "Titre de la fiche", genre: "fiche", matiere: "Matière", prof: "", chapitre: "", bloc: "", tags: [], maj: new Date().toISOString().slice(0, 10), auteur: moi.nom, sources: ["Cours de …"], blocs: [MODELES_BLOCS.paragraphe] }, null, 2);
+    }
+    const zone = el("textarea", { id: "json", class: "editeur", spellcheck: "false", "aria-label": "Contenu JSON de la fiche" });
+    zone.value = source;
+    const msg = el("p", { role: "status" });
+    const apercu = el("div", { class: "apercu fiche" });
+    const message = el("input", { id: "msg", placeholder: "Ce que tu as changé (facultatif)" });
+    const statut = (texte, ok) => { msg.className = ok ? "ok" : "erreur"; msg.textContent = texte; };
+    const lire = () => { try { return JSON.parse(zone.value); } catch (e) { statut("JSON invalide : " + e.message); return null; } };
+
+    const corps = el("div", { class: "corps-ed" });
+    let modeVisuel = local.lire("editeur-mode", "visuel") === "visuel";
+    const btnMode = el("button", { type: "button", class: "btn secondaire" });
+    const afficherMode = () => {
+      btnMode.textContent = modeVisuel ? "{ } Passer en JSON" : "🖊️ Passer en formulaire";
+      if (modeVisuel) {
+        const f = lire();
+        if (!f) { modeVisuel = false; return afficherMode(); }
+        corps.replaceChildren(editeurVisuel(f, () => { zone.value = JSON.stringify(f, null, 2); }));
+      } else corps.replaceChildren(zone);
+    };
+    btnMode.addEventListener("click", () => { modeVisuel = !modeVisuel; local.ecrire("editeur-mode", modeVisuel ? "visuel" : "json"); afficherMode(); });
+    const choixBloc = el("select", { "aria-label": "Type de bloc à ajouter" },
+      Object.keys(MODELES_BLOCS).map(k => el("option", { value: k, text: k.replace("_", " ") })));
+    const ajouterBloc = () => {
+      const f = lire(); if (!f) return;
+      if (!Array.isArray(f.blocs)) f.blocs = [];
+      f.blocs.push(structuredClone(MODELES_BLOCS[choixBloc.value]));
+      zone.value = JSON.stringify(f, null, 2);
+      zone.scrollTop = zone.scrollHeight;
+      if (modeVisuel) { afficherMode(); const d = corps.querySelectorAll(".bloc-ed"); if (d.length) d[d.length - 1].scrollIntoView({ block: "center" }); }
+      statut("Bloc ajouté à la fin, modifie son texte.", true);
+    };
+    const valider = async () => {
+      const f = lire(); if (!f) return null;
+      try { await api("admin/fiches/valider", { method: "POST", body: JSON.stringify({ fiche: f }) }); statut("Fiche valide ✓", true); return f; }
+      catch (e) { statut(e.message); return null; }
+    };
+    const voir = async () => {
+      const f = await valider(); if (!f) return;
+      apercu.replaceChildren(el("h1", { text: f.titre }), ...contenuFiche({ ...f, tags: f.tags || [], sources: f.sources || [] }).filter(Boolean));
+      apercu.scrollIntoView({ behavior: "smooth" });
+    };
+    const enregistrer = async () => {
+      const f = lire(); if (!f) return;
+      statut("Envoi vers GitHub…", true);
+      try {
+        const r = await api("admin/fiches", { method: "POST", body: JSON.stringify({ fiche: f, message: message.value, nouvelle: !id }) });
+        cacheFiches = null;
+        statut(r.commit ? `Enregistré et publié ✓ (commit ${r.commit})` : "Aucun changement.", true);
+        if (!id) location.hash = "#/admin/fiche/" + encodeURIComponent(f.id);
+      } catch (e) { statut(e.message); }
+    };
+    const supprimer = async () => {
+      if (!confirm(`Supprimer la fiche ${id} ? (récupérable dans l'historique GitHub)`)) return;
+      try { await api(`admin/fiches/${encodeURIComponent(id)}/supprimer`, { method: "POST", body: "{}" }); cacheFiches = null; location.hash = "#/admin/fiches"; }
+      catch (e) { statut(e.message); }
+    };
+
+    const fichierImg = el("input", { id: "img", type: "file", accept: "image/png,image/jpeg,image/webp,image/gif,application/pdf,.pdf" });
+    const envoyerImg = async () => {
+      const file = fichierImg.files[0]; if (!file) return;
+      const estPdf = /\.pdf$/i.test(file.name);
+      if (!estPdf && file.size > 2 * 1024 * 1024) return statut("Image trop lourde (2 Mo max).");
+      if (estPdf && file.size > 2.9 * 1024 * 1024) return statut("PDF trop lourd pour le panel (2,9 Mo max). Plus gros : demande à l'agent de la matière.");
+      const data = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = ko; r.readAsDataURL(file); });
+      statut("Envoi de l'image…", true);
+      try {
+        const r = await api(`admin/fiches/${encodeURIComponent(id)}/image`, { method: "POST", body: JSON.stringify({ nom: file.name, data }) });
+        await pageEditeur(id);
+        statut(estPdf ? `PDF « ${r.nom} » ajouté. Ajoute un bloc « pdf » avec le fichier ${r.nom}.` : `Image « ${r.nom} » ajoutée. Ajoute un bloc « image » avec le fichier ${r.nom}.`, true);
+      } catch (e) { statut(e.message); }
+    };
+    const supprImg = async nom => {
+      if (!confirm(`Supprimer l'image ${nom} ?`)) return;
+      try { await api(`admin/fiches/${encodeURIComponent(id)}/image-supprimer`, { method: "POST", body: JSON.stringify({ nom }) }); await pageEditeur(id); }
+      catch (e) { statut(e.message); }
+    };
+    fichierImg.addEventListener("change", envoyerImg);
+
+    vider(el("div", { class: "fil" }, el("a", { href: "#/admin/fiches", text: "Admin" }), " › ", id || "Nouvelle fiche"),
+      el("h1", { text: id ? "Modifier la fiche" : "Nouvelle fiche" }),
+      el("p", { class: "vide" }, "Format décrit dans ", el("code", { text: "MODELE.md" }), ". Chaque enregistrement est publié sur GitHub (annulable avec l'historique)."),
+      el("div", { class: "outils" }, btnMode, choixBloc, el("button", { type: "button", class: "btn secondaire", text: "+ Ajouter ce bloc", onclick: ajouterBloc })),
+      corps,
+      el("label", { for: "msg", class: "sr", text: "Message" }), message,
+      el("div", { class: "outils" },
+        el("button", { type: "button", class: "btn secondaire", text: "Vérifier", onclick: valider }),
+        el("button", { type: "button", class: "btn secondaire", text: "Aperçu", onclick: voir }),
+        el("button", { type: "button", class: "btn", text: "Enregistrer et publier", onclick: enregistrer }),
+        id ? el("a", { class: "btn secondaire", href: "#/fiche/" + encodeURIComponent(id), text: "Voir sur le site" }) : null,
+        id ? el("button", { type: "button", class: "btn danger", text: "Supprimer la fiche", onclick: supprimer }) : null),
+      msg,
+      id ? el("section", { class: "images" }, el("h2", { text: `Images et PDF (${images.filter(n => !/\.pdf$/.test(n)).length}/8 images, ${images.filter(n => /\.pdf$/.test(n)).length}/10 PDF)` }),
+        el("ul", {}, images.map(n => el("li", {}, el("code", { text: n }), " ",
+          el("button", { type: "button", class: "btn danger petit", text: "Supprimer", onclick: () => supprImg(n) })))),
+        el("label", { for: "img", text: "Ajouter une image (2 Mo max) ou un PDF (2,9 Mo max ici)" }), fichierImg)
+        : el("p", { class: "vide", text: "Enregistre la fiche une première fois pour pouvoir ajouter des images." }),
+      apercu);
+    afficherMode();
+  }
+
+  // à l'impression, on ouvre toutes les réponses du quiz
+  window.addEventListener("beforeprint", () => {
+    document.querySelectorAll(".quiz details").forEach(d => { d.dataset.etait = d.open ? "1" : ""; d.open = true; });
+  });
+  window.addEventListener("afterprint", () => {
+    document.querySelectorAll(".quiz details").forEach(d => { d.open = d.dataset.etait === "1"; });
+  });
+
+  let invitationInstall = null;
+  window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); invitationInstall = e; });
+
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
+    navigator.serviceWorker.register("sw.js").catch(() => { /* pas grave */ });
+  }
+
+  window.addEventListener("hashchange", rendre);
+  fetch("api/config", { credentials: "same-origin" }).then(r => r.ok ? r.json() : null).catch(() => null)
+    .then(c => { appliquerConfig(c); rendre(); });
+})();

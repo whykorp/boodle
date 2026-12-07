@@ -1,0 +1,23 @@
+[Unit]
+Description=Boodle - synchro des fiches depuis le dépôt git
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=boodle
+Group=boodle
+Environment=HOME=/var/lib/boodle
+ExecStart=/usr/bin/flock /var/lib/boodle/git.lock /usr/bin/git -C /var/lib/boodle/contenu pull --ff-only --quiet
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/boodle
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=150M
+TimeoutStartSec=120

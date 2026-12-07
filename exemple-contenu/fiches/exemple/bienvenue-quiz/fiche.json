@@ -1,0 +1,20 @@
+{
+  "id": "exemple-bienvenue-quiz",
+  "titre": "Quiz : prise en main de Boodle",
+  "genre": "quiz",
+  "matiere": "Exemple",
+  "prof": "",
+  "chapitre": "1 - Prise en main",
+  "bloc": "",
+  "tags": ["boodle"],
+  "maj": "2026-12-07",
+  "auteur": "Boodle",
+  "sources": ["Documentation de Boodle"],
+  "blocs": [
+    { "type": "quiz", "questions": [
+      { "question": "Quel fichier décrit une fiche ?", "choix": ["index.html", "fiche.json", "README.md"], "bonne": 1, "reponse": "`fiche.json`, dans le dossier de la fiche." },
+      { "question": "Toutes les combien de minutes le serveur synchronise-t-il les fiches ?", "choix": ["1", "5", "60"], "bonne": 1, "reponse": "Toutes les 5 minutes (`git pull --ff-only`)." },
+      { "question": "Peut-on mettre du HTML dans les textes ?", "choix": ["Oui", "Non"], "bonne": 1, "reponse": "Non : seulement **gras**, *italique* et `code`." }
+    ] }
+  ]
+}

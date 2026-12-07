@@ -1,0 +1,9 @@
+node_modules/
+.env
+*.db
+*.sqlite
+.DS_Store
+.data/
+data/
+__pycache__/
+*.pyc

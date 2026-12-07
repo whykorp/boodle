@@ -1,0 +1,20 @@
+[Unit]
+Description=Boodle - sauvegarde de la base
+
+[Service]
+Type=oneshot
+User=boodle
+Group=boodle
+Environment=BOODLE_DATA_DIR=/var/lib/boodle
+ExecStart=/usr/bin/python3 -B /srv/boodle/server/sauvegarde.py
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/boodle
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateNetwork=yes
+MemoryMax=100M
