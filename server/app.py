@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 
 def env(nom, defaut=None):
@@ -990,18 +990,146 @@ def config_site():
     return {k: d.get(k) or v for k, v in CONFIG_DEFAUT.items()} | {"version": VERSION}
 
 
-def config_ecrire(admin, data):
+def _config_propre(data):
     propre = {}
     for k, n in (("nom", 60), ("groupe", 30), ("groupes", 30)):
         v = re.sub(r"\s+", " ", str(data.get(k, ""))).strip()
         if not v or len(v) > n:
             raise ErreurAdmin(f"{k} : entre 1 et {n} caractères")
         propre[k] = v
+    return propre
+
+
+def _config_sauver(c, propre):
+    for k, v in propre.items():
+        c.execute("INSERT INTO reglages (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur", ("site_" + k, v))
+
+
+def config_ecrire(admin, data):
+    propre = _config_propre(data)
     with db() as c:
-        for k, v in propre.items():
-            c.execute("INSERT INTO reglages (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur", ("site_" + k, v))
+        _config_sauver(c, propre)
         journaliser(c, admin["username"], "réglages", "nom du site : " + propre["nom"])
     return {"ok": True}
+
+
+# ------------------------------------------------ import de comptes
+
+MAX_IMPORT = 300
+
+
+def identifiant_depuis_nom(nom):
+    """« Léa Dupont-Martin » -> « lea.dupont-martin »."""
+    s = re.sub(r"[^a-z0-9.-]+", ".", normaliser(nom).replace(" ", "."))
+    s = re.sub(r"\.{2,}", ".", s).strip(".-")[:28]
+    return s if len(s) >= 2 else "eleve"
+
+
+def comptes_importer(c, auteur, texte):
+    """Une ligne par élève : « Prénom Nom » ou « identifiant;Prénom Nom »
+    (séparateur ; , ou tabulation). Les lignes vides ou en # sont ignorées."""
+    if not isinstance(texte, str):
+        raise ErreurAdmin("liste de comptes invalide")
+    lignes = [l.strip() for l in texte.splitlines()]
+    lignes = [l for l in lignes if l and not l.startswith("#")]
+    if len(lignes) > MAX_IMPORT:
+        raise ErreurAdmin(f"{MAX_IMPORT} comptes maximum par import")
+    existants = {r[0] for r in c.execute("SELECT username FROM users")}
+    crees, erreurs = [], []
+    for n, ligne in enumerate(lignes, 1):
+        morceaux = [m.strip() for m in re.split(r"[;,\t]", ligne, maxsplit=1)]
+        if len(morceaux) == 2 and morceaux[0] and morceaux[1]:
+            u, nom = morceaux[0].lower(), morceaux[1]
+            if not USERNAME_RE.match(u):
+                erreurs.append(f"ligne {n} : identifiant « {u[:40]} » invalide")
+                continue
+            if u in existants:
+                erreurs.append(f"ligne {n} : « {u} » existe déjà")
+                continue
+        else:
+            nom = morceaux[0]
+            base = identifiant_depuis_nom(nom)
+            u, i = base, 2
+            while u in existants:
+                u, i = f"{base}{i}", i + 1
+        nom = re.sub(r"\s+", " ", nom).strip()[:80]
+        if not nom:
+            erreurs.append(f"ligne {n} : nom vide")
+            continue
+        pw = generer_mdp()
+        c.execute("INSERT INTO users (username, nom, role, pw_hash, cree_le) VALUES (?, ?, 'lecteur', ?, ?)",
+                  (u, nom, hash_password(pw), int(time.time())))
+        existants.add(u)
+        crees.append({"username": u, "nom": nom, "mot_de_passe": pw})
+    if crees:
+        journaliser(c, auteur, "import comptes", f"{len(crees)} compte(s)")
+    return {"crees": crees, "erreurs": erreurs}
+
+
+def comptes_importer_admin(admin, data):
+    with db() as c:
+        return comptes_importer(c, admin["username"], data.get("texte"))
+
+
+# ------------------------------------------- assistant de premier lancement
+
+CODE_FICHIER = DATA_DIR / "code-installation"
+CODE_RE = re.compile(r"^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$")
+VERROU_INSTALL = threading.Lock()
+
+
+def installation_ouverte():
+    """Vrai tant qu'aucun compte n'existe : le site propose alors l'assistant."""
+    with db() as c:
+        return c.execute("SELECT 1 FROM users LIMIT 1").fetchone() is None
+
+
+def code_installation():
+    """Code à usage unique qui protège l'assistant (fichier lisible par boodle seul).
+    None une fois qu'un compte existe."""
+    if not installation_ouverte():
+        CODE_FICHIER.unlink(missing_ok=True)
+        return None
+    try:
+        code = CODE_FICHIER.read_text().strip()
+    except FileNotFoundError:
+        code = ""
+    if not CODE_RE.match(code):
+        alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+        code = "-".join("".join(secrets.choice(alphabet) for _ in range(4)) for _ in range(3))
+        fd = os.open(CODE_FICHIER, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(code + "\n")
+    return code
+
+
+def installer(data):
+    """Crée le premier admin, nomme le site et importe les comptes. Renvoie (admin_id, résultat)."""
+    with VERROU_INSTALL:
+        code = code_installation()
+        if code is None:
+            raise ErreurAdmin("Boodle est déjà installé : connecte-toi")
+        essai = re.sub(r"[^A-Z0-9]", "", str(data.get("code", "")).upper())[:12]
+        if not hmac.compare_digest(essai, code.replace("-", "")):
+            raise PermissionError("code d'installation incorrect")
+        u = str(data.get("username", "")).strip().lower()
+        nom = re.sub(r"\s+", " ", str(data.get("nom", ""))).strip()[:80]
+        if not USERNAME_RE.match(u):
+            raise ErreurAdmin("identifiant : 2 à 32 caractères, minuscules, chiffres, . _ -")
+        if not nom:
+            raise ErreurAdmin("nom obligatoire")
+        pw = verifier_mdp(data.get("password"))
+        site = _config_propre(data.get("site") if isinstance(data.get("site"), dict) else {})
+        with db() as c:
+            cur = c.execute("INSERT INTO users (username, nom, role, pw_hash, cree_le) VALUES (?, ?, 'admin', ?, ?)",
+                            (u, nom, hash_password(pw), int(time.time())))
+            admin_id = cur.lastrowid
+            _config_sauver(c, site)
+            journaliser(c, u, "installation", "Boodle " + VERSION + " : " + site["nom"])
+            res = comptes_importer(c, u, data.get("comptes") or "")
+        CODE_FICHIER.unlink(missing_ok=True)
+    log.info("installation terminée par %s", u)
+    return admin_id, res
 
 
 def reglages_tout():
@@ -1324,7 +1452,7 @@ class Handler(BaseHTTPRequestHandler):
         if chemin == "/api/sante":
             return self.json(200, {"ok": True, "version": VERSION})
         if chemin == "/api/config":
-            return self.json(200, config_site())
+            return self.json(200, config_site() | ({"installation": True} if installation_ouverte() else {}))
         user = self.utilisateur()
         if chemin == "/api/moi":
             if not user:
@@ -1419,6 +1547,11 @@ class Handler(BaseHTTPRequestHandler):
                     c.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash(tok),))
             return self.json(200, {"ok": True},
                              {"Set-Cookie": self.cookie_header("", 0)})
+        if chemin == "/api/installation":
+            try:
+                return self.installation(self.corps_json(64 * 1024))
+            except ValueError as e:
+                return self.erreur(400, str(e))
         user = None if chemin == "/api/connexion" else self.utilisateur()
         if chemin != "/api/connexion" and not user:
             return self.erreur(401, "non connecté")
@@ -1459,6 +1592,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(200, config_ecrire(user, data))
             if chemin == "/api/admin/comptes":
                 return self.json(200, compte_creer(user, data))
+            if chemin == "/api/admin/import-comptes":
+                return self.json(200, comptes_importer_admin(user, data))
             m = re.match(r"^/api/admin/comptes/([a-z0-9._-]+)(/supprimer)?$", chemin)
             if m:
                 if m.group(2):
@@ -1509,21 +1644,41 @@ class Handler(BaseHTTPRequestHandler):
         if not row or not ok or not row["actif"]:
             RATE.fail(username)
             return self.erreur(401, "identifiant ou mot de passe incorrect")
+        return self.json(200, {"ok": True}, {"Set-Cookie": self.ouvrir_session(row["id"])})
+
+    def ouvrir_session(self, user_id):
         tok = secrets.token_urlsafe(32)
         age = SESSION_DAYS * 86400
         with db() as c:
             c.execute("DELETE FROM sessions WHERE expire < ?", (int(time.time()),))
             c.execute("INSERT INTO sessions VALUES (?, ?, ?)",
-                      (token_hash(tok), row["id"], int(time.time()) + age))
+                      (token_hash(tok), user_id, int(time.time()) + age))
             c.execute("UPDATE users SET derniere_connexion = ? WHERE id = ?",
-                      (int(time.time()), row["id"]))
-        return self.json(200, {"ok": True}, {"Set-Cookie": self.cookie_header(tok, age)})
+                      (int(time.time()), user_id))
+        return self.cookie_header(tok, age)
 
+    def installation(self, data):
+        if RATE.blocked("~installation"):
+            return self.erreur(429, "trop d'essais, réessaie dans 15 minutes")
+        try:
+            admin_id, res = installer(data)
+        except PermissionError as e:
+            RATE.fail("~installation")
+            return self.erreur(403, str(e))
+        except ErreurAdmin as e:
+            return self.erreur(400, str(e))
+        return self.json(200, {"ok": True} | res, {"Set-Cookie": self.ouvrir_session(admin_id)})
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     init_db()
     CATALOGUE.rafraichir(force=True)
+    code = code_installation()
+    if code:
+        log.warning("=" * 60)
+        log.warning("Aucun compte : ouvre le site pour terminer l'installation.")
+        log.warning("Code d'installation : %s", code)
+        log.warning("=" * 60)
     srv = ThreadingHTTPServer((HOST, PORT), Handler)
     srv.daemon_threads = True
     log.info("Boodle %s, API sur http://%s:%d", VERSION, HOST, PORT)

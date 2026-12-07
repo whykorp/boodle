@@ -1,6 +1,45 @@
 # Installer Boodle
 
-Compte 30 minutes. Exemple pour Debian/Ubuntu, avec :
+## Installation rapide (Debian / Ubuntu)
+
+Compte 5 minutes. Il faut un serveur avec systemd et un accès `sudo`.
+
+```bash
+sudo apt install git
+sudo git clone https://github.com/whykorp/boodle.git /srv/boodle
+sudo /srv/boodle/install.sh
+```
+
+Le script pose deux questions : ton **nom de domaine**, et l'adresse de ton **dépôt de fiches**. Laisse-la vide pour démarrer avec les fiches d'exemple. Ensuite il :
+1. installe ce qui manque (`python3`, `git`, `nginx`) ;
+2. crée l'utilisateur système `boodle` et le dossier `/var/lib/boodle` ;
+3. clone tes fiches, en créant une clé de déploiement si ton dépôt est privé (il t'affiche la clé à ajouter) ;
+4. installe et démarre les services (API, synchro toutes les 5 minutes, sauvegarde de nuit) ;
+5. installe le site nginx, en gardant une copie de l'ancienne config si elle existait.
+
+À la fin, il affiche l'adresse du site et un **code d'installation**. Ouvre le site : un assistant te fait créer ton compte admin, nommer le site et, si tu veux, créer d'un coup les comptes de ta classe. Tu as perdu le code ? `sudo -u boodle python3 /srv/boodle/server/manage.py code`.
+
+Reste le HTTPS, obligatoire pour se connecter : `sudo certbot --nginx -d ton.domaine.fr`, ou ton reverse proxy s'il y en a un devant.
+
+| Option | Effet |
+|---|---|
+| `--domaine NOM` | nom de domaine, sans question |
+| `--depot URL` | dépôt des fiches (`git@github.com:moi/fiches.git` ou `https://…`), aussi pour en brancher un plus tard |
+| `--exemple` | démarrer avec les fiches d'exemple |
+| `--http` | test sur ton réseau local, sans HTTPS |
+| `--sans-nginx` | ne pas toucher à nginx |
+| `--oui` | aucune question (installation automatique) |
+| `--desinstaller` | arrête et retire les services et le site nginx, **garde** les données |
+| `--desinstaller --purger` | supprime aussi `/var/lib/boodle` et l'utilisateur (demande de taper SUPPRIMER) |
+
+Le script est relançable sans risque. Il sert aussi à **mettre à jour** :
+```bash
+cd /srv/boodle && sudo git pull --ff-only && sudo ./install.sh
+```
+
+## Installation à la main
+
+Pour une autre distribution, ou pour tout comprendre. Compte 30 minutes. Exemple pour Debian/Ubuntu, avec :
 - le code dans `/srv/boodle` ;
 - les données (base, copie des fiches) dans `/var/lib/boodle` ;
 - un utilisateur système `boodle`.
@@ -61,17 +100,21 @@ sudo nginx -t && sudo systemctl reload nginx
 ```
 
 ## 6. Premier compte admin
+Ouvre le site : tant qu'aucun compte n'existe, un assistant te fait créer le compte admin. Il demande le code affiché par `sudo -u boodle python3 /srv/boodle/server/manage.py code` (ou dans `sudo journalctl -u boodle`).
+
+Tu préfères la ligne de commande ?
 ```bash
 sudo -u boodle python3 /srv/boodle/server/manage.py ajouter alex "Alex Martin" --admin
 ```
-Le mot de passe est demandé (12 caractères minimum). Les autres comptes se créent ensuite dans **Admin › Comptes**.
+Le mot de passe est demandé (12 caractères minimum). Les autres comptes se créent ensuite dans **Admin › Comptes**, un par un ou en collant une liste.
 
 Puis va dans **Admin › Annonces & contrôles › ⚙️ Site** pour nommer ton site.
 
 ## Mettre à jour
 ```bash
-cd /srv/boodle && sudo git pull --ff-only && sudo systemctl restart boodle
+cd /srv/boodle && sudo git pull --ff-only && sudo ./install.sh
 ```
+(ou, pour une installation à la main : `sudo git pull --ff-only && sudo systemctl restart boodle`)
 Les nouveautés sont listées dans `CHANGELOG.md`.
 
 ## Variables d'environnement
@@ -87,7 +130,6 @@ Les anciens noms `SIO_*` sont encore acceptés.
 ## Tester en local, sans serveur
 ```bash
 mkdir -p /tmp/boodle && cp -r exemple-contenu /tmp/boodle/contenu
-BOODLE_DATA_DIR=/tmp/boodle BOODLE_COOKIE_SECURE=0 python3 server/manage.py ajouter test "Test" --admin
 BOODLE_DATA_DIR=/tmp/boodle BOODLE_COOKIE_SECURE=0 python3 server/app.py
 ```
-L'API tourne alors sur le port 3000. Il faut encore un serveur web qui serve `public/` et relaie `/api/` vers l'API, par exemple nginx avec `deploy/nginx-boodle.conf` en adaptant `root`.
+L'API tourne alors sur le port 3000 et affiche le code de l'assistant. Il faut encore un serveur web qui serve `public/` et relaie `/api/` vers l'API, par exemple nginx avec `deploy/nginx-boodle.conf` en adaptant `root`.

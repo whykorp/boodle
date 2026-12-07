@@ -2,14 +2,16 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [1.1.0] - 2026-12-07
 
-### Documentation
-- README avec badges, captures d'écran et procédure de release.
-- Fiches d'exemple en plus : fiche + carte mentale de maths, flashcards d'anglais.
+### Ajouté
+- **`install.sh`** : installation guidée sur Debian / Ubuntu (paquets, utilisateur, clé de déploiement, services, nginx). Relançable, sert aussi aux mises à jour ; options `--domaine`, `--depot`, `--exemple`, `--http`, `--sans-nginx`, `--oui`, `--desinstaller [--purger]`.
+- **Assistant de premier lancement** : tant qu'aucun compte n'existe, le site propose de créer le compte admin, de nommer le site, de choisir le nom des regroupements et d'importer les comptes de la classe. Protégé par un code à usage unique (`manage.py code`).
+- **Import de comptes** dans Admin › Comptes : une ligne par élève (« Prénom Nom » ou « identifiant;Nom »), mots de passe générés, tableau à copier ou imprimer.
+- README avec badges et captures, workflow GitHub `release.yml` (un tag `vX.Y.Z` crée la release), fiches d'exemple en plus.
 
-### Outillage
-- Workflow GitHub `release.yml` : un tag `vX.Y.Z` crée la release (notes depuis `docs/releases/` ou le CHANGELOG) ; lançable à la main pour un tag existant.
+### Modifié
+- INSTALL.md commence par l'installation rapide ; l'installation à la main reste détaillée.
 
 ## [1.0.0] - 2026-12-07
 
@@ -23,5 +25,5 @@ Première version publique, issue du site de révision d'une classe de BTS SIO.
 - Panel admin : comptes, éditeur de fiches (formulaire ou JSON) qui publie dans git, images et PDF, statistiques anonymes, modération, journal, nom du site réglable.
 - PWA installable, thème clair/sombre, impression, sauvegarde nocturne de la base.
 
-[Non publié]: https://github.com/whykorp/boodle/compare/v1.0.0...HEAD
+[1.1.0]: https://github.com/whykorp/boodle/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/whykorp/boodle/releases/tag/v1.0.0
