@@ -2,6 +2,12 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
 
+## [1.2.0] - 2026-12-07
+
+### Ajouté
+- **Module Pronote (facultatif)** : emploi du temps (salles, cours annulés ou modifiés, contrôles) et devoirs de la classe, dans un bloc « Aujourd'hui » sur l'accueil et une page Agenda. Connexion par jeton « appli mobile » (le mot de passe n'est pas gardé), synchro toutes les 30 minutes par `boodle-pronote.timer`, bibliothèque pronotepy isolée dans `/opt/boodle-pronote`. Jamais de notes ni d'absences.
+- `install.sh --pronote`, mode démo (`synchro.py --demo`).
+
 ## [1.1.0] - 2026-12-07
 
 ### Ajouté
@@ -25,5 +31,6 @@ Première version publique, issue du site de révision d'une classe de BTS SIO.
 - Panel admin : comptes, éditeur de fiches (formulaire ou JSON) qui publie dans git, images et PDF, statistiques anonymes, modération, journal, nom du site réglable.
 - PWA installable, thème clair/sombre, impression, sauvegarde nocturne de la base.
 
+[1.2.0]: https://github.com/whykorp/boodle/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/whykorp/boodle/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/whykorp/boodle/releases/tag/v1.0.0

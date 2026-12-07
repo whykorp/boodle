@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 
 def env(nom, defaut=None):
@@ -1013,6 +1013,32 @@ def config_ecrire(admin, data):
     return {"ok": True}
 
 
+# ------------------------------------------------ Pronote (module facultatif)
+
+PRONOTE_FICHIER = DATA_DIR / "pronote" / "donnees.json"
+_pronote_cache = {"mtime": None, "data": None}
+
+
+def pronote_lire(user):
+    """EDT et devoirs écrits par pronote/synchro.py. {"actif": False} si le module n'est pas branché."""
+    try:
+        mtime = PRONOTE_FICHIER.stat().st_mtime
+    except OSError:
+        return {"actif": False}
+    if _pronote_cache["mtime"] != mtime:
+        try:
+            _pronote_cache["data"] = json.loads(PRONOTE_FICHIER.read_text())
+        except (OSError, ValueError):
+            return {"actif": False}
+        _pronote_cache["mtime"] = mtime
+    d = _pronote_cache["data"]
+    rep = {"actif": True, "maj": d.get("maj"), "edt": d.get("edt") or [], "devoirs": d.get("devoirs") or [],
+           "demo": bool(d.get("demo"))}
+    if user["role"] == "admin" and d.get("erreur"):
+        rep["erreur"], rep["erreur_le"] = d["erreur"], d.get("erreur_le")
+    return rep
+
+
 # ------------------------------------------------ import de comptes
 
 MAX_IMPORT = 300
@@ -1476,6 +1502,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(200, {"demandes": demandes_liste(user)})
         if chemin == "/api/reglages":
             return self.json(200, reglages_lire())
+        if chemin == "/api/pronote":
+            return self.json(200, pronote_lire(user))
         if chemin == "/api/defi":
             return self.json(200, defi_etat(user))
         m = re.match(r"^/api/fiches/([a-z0-9-]+)/reactions$", chemin)

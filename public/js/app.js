@@ -137,6 +137,7 @@
       else if (parts[0] === "points-faibles") await pagePointsFaibles();
       else if (parts[0] === "defi") await pageDefi();
       else if (parts[0] === "controles") await pageControles();
+      else if (parts[0] === "agenda") await pageAgenda();
       else if (parts[0] === "controle" && parts[1]) await pageControle(parts[1]);
       else if (parts[0] === "admin" && moi.role !== "admin") vider(el("p", { class: "erreur", text: "Réservé aux admins." }));
       else if (parts[0] === "admin" && parts[1] === "fiche") await pageEditeur(parts[2] || null);
@@ -433,7 +434,8 @@
       el("a", { class: "btn secondaire petit", href: "#/revision?m=" + encodeURIComponent(m), text: `🔁 Réviser ${m}` }),
       el("a", { class: "btn secondaire petit", href: "#/examen?m=" + encodeURIComponent(m), text: `🎯 Examen ${m}` })) : null;
     const regl = m ? null : await reglages();
-    vider(regl ? bandeauxAnnonces(regl) : null, m ? null : hero, regl ? prochainsControles(regl) : null, tabsM, tabsP, raccourcis,
+    const pn = m ? null : await pronote();
+    vider(regl ? bandeauxAnnonces(regl) : null, m ? null : hero, pn ? blocAujourdhui(pn) : null, regl ? prochainsControles(regl) : null, tabsM, tabsP, raccourcis,
       el("div", { class: "barre-vues" }, genres, filtreTags, bascule), sections);
     main.querySelectorAll('.tabs [aria-current="page"]').forEach(a => { const t = a.parentElement; t.scrollLeft = a.offsetLeft - t.offsetLeft - (t.clientWidth - a.offsetWidth) / 2; });
     window.scrollTo(0, 0);
@@ -1606,6 +1608,85 @@
     return el("section", { class: "ctrls-zone" },
       el("div", { class: "ctrls-tete" }, el("h2", { text: "📅 Prochains contrôles" }), el("a", { class: "voir-tout", href: "#/controles", text: "Tout voir →" })),
       el("div", { class: "ctrls" }, a.slice(0, 6).map(carteControle)));
+  }
+
+  // ---------- Pronote : emploi du temps et devoirs (module facultatif, voir pronote/README.md)
+  let cachePronote = null;
+  async function pronote(forcer) {
+    if (forcer || !cachePronote || Date.now() - cachePronote.t > 5 * 60000) {
+      try { cachePronote = { t: Date.now(), d: await api("pronote") }; } catch (_) { cachePronote = { t: Date.now(), d: { actif: false } }; }
+    }
+    return cachePronote.d.actif ? cachePronote.d : null;
+  }
+  const deux = n => String(n).padStart(2, "0");
+  const heure = iso => iso.slice(11, 16).replace(":", "h");
+  function nomJour(iso, court) {
+    const [a, m, j] = iso.split("-").map(Number);
+    const d = new Date(a, m - 1, j), auj = new Date();
+    const ecart = Math.round((d - new Date(auj.getFullYear(), auj.getMonth(), auj.getDate())) / 86400000);
+    if (ecart === 0) return "Aujourd'hui";
+    if (ecart === 1) return "Demain";
+    const t = d.toLocaleDateString("fr-FR", court ? { weekday: "long" } : { weekday: "long", day: "numeric", month: "long" });
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+  const couleurOk = c => typeof c === "string" && /^#[0-9a-fA-F]{6}$/.test(c);
+  function ligneCours(c) {
+    const badges = [c.annule ? ["annule", c.statut || "Annulé"] : c.statut ? ["modif", c.statut] : null,
+      c.controle ? ["controle", "Contrôle"] : null, c.sortie ? ["modif", "Sortie"] : null].filter(Boolean);
+    return el("li", { class: "cours" + (c.annule ? " annule" : ""), style: couleurOk(c.couleur) ? "--cc:" + c.couleur : null },
+      el("span", { class: "cours-h", text: `${heure(c.debut)} – ${heure(c.fin)}` }),
+      el("span", { class: "cours-m" }, el("strong", { text: c.matiere }),
+        el("small", { text: [c.salle, c.prof, c.groupe].filter(Boolean).join(" · ") })),
+      badges.length ? el("span", { class: "cours-b" }, badges.map(([k, t]) => el("span", { class: "pbadge " + k, text: t }))) : null);
+  }
+  function carteDevoir(d, avecDate) {
+    return el("li", { class: "devoir", style: couleurOk(d.couleur) ? "--cc:" + d.couleur : null },
+      el("div", { class: "devoir-t" }, el("strong", { text: d.matiere || "Devoir" }), avecDate ? el("span", { class: "vide", text: " · pour " + nomJour(d.date).toLowerCase() }) : null),
+      el("p", { class: "devoir-x", text: d.texte }));
+  }
+  function infoMaj(p) {
+    return el("p", { class: "vide pn-maj" }, p.demo ? "Données de démonstration · " : "",
+      p.maj ? "Pronote, mis à jour " + nomJour(p.maj.slice(0, 10)).toLowerCase() + " à " + heure(p.maj) : "Pas encore synchronisé",
+      p.erreur ? el("span", { class: "erreur", text: ` · dernière synchro en échec (${heure(p.erreur_le || "T00:00")}) : ${p.erreur}` }) : null);
+  }
+  function blocAujourdhui(p) {
+    const maintenant = new Date(), auj = jourISO(maintenant), hm = `${deux(maintenant.getHours())}:${deux(maintenant.getMinutes())}`;
+    const parJour = {};
+    p.edt.forEach(c => (parJour[c.debut.slice(0, 10)] ||= []).push(c));
+    const jours = Object.keys(parJour).sort().filter(j => j > auj || (j === auj && parJour[j].some(c => c.fin.slice(11) > hm)));
+    const jour = jours[0];
+    const aFaire = p.devoirs.filter(d => d.date > auj).slice(0, 4);
+    if (!jour && !aFaire.length) return null;
+    return el("section", { class: "pn-zone" },
+      el("div", { class: "ctrls-tete" }, el("h2", { text: "🗓️ " + (jour ? nomJour(jour) : "Agenda") }), el("a", { class: "voir-tout", href: "#/agenda", text: "Agenda complet →" })),
+      el("div", { class: "pn-grille" },
+        jour ? el("ul", { class: "pn-cours" }, parJour[jour].map(ligneCours)) : el("p", { class: "vide", text: "Pas de cours prévu." }),
+        el("div", { class: "pn-devoirs" }, el("h3", { text: "📚 À faire" }),
+          aFaire.length ? el("ul", {}, aFaire.map(d => carteDevoir(d, true))) : el("p", { class: "vide", text: "Rien de noté pour les prochains jours 🎉" }))),
+      p.erreur ? infoMaj(p) : null);
+  }
+
+  async function pageAgenda() {
+    titrer("Agenda");
+    const p = await pronote(true);
+    if (!p) {
+      vider(el("h1", { text: "🗓️ Agenda" }), el("p", { class: "vide", text: "L'agenda Pronote n'est pas branché sur ce site." }),
+        moi.role === "admin" ? el("p", {}, "Pour l'activer, suis ", el("code", { text: "pronote/README.md" }), " dans le dépôt de Boodle.") : null);
+      return;
+    }
+    const auj = jourISO(new Date());
+    const jours = {};
+    p.edt.forEach(c => { const j = c.debut.slice(0, 10); if (j >= auj) (jours[j] ||= { cours: [], devoirs: [] }).cours.push(c); });
+    p.devoirs.forEach(d => { if (d.date >= auj) (jours[d.date] ||= { cours: [], devoirs: [] }).devoirs.push(d); });
+    const cles = Object.keys(jours).sort();
+    vider(el("h1", { text: "🗓️ Agenda" }), infoMaj(p),
+      cles.length ? cles.map(j => el("section", { class: "pn-jour" + (j === auj ? " auj" : "") },
+        el("h2", { text: nomJour(j) }),
+        el("div", { class: "pn-grille" },
+          jours[j].cours.length ? el("ul", { class: "pn-cours" }, jours[j].cours.map(ligneCours)) : el("p", { class: "vide", text: "Pas de cours." }),
+          jours[j].devoirs.length ? el("div", { class: "pn-devoirs" }, el("h3", { text: "📚 À rendre ce jour" }), el("ul", {}, jours[j].devoirs.map(d => carteDevoir(d, false)))) : el("div")))) :
+        el("p", { class: "vide", text: "Rien à venir pour l'instant." }));
+    window.scrollTo(0, 0);
   }
 
   async function pageControles() {

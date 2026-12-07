@@ -13,6 +13,7 @@
 #   --exemple         démarrer avec les fiches d'exemple, sans dépôt
 #   --http            test sur le réseau local, sans HTTPS (cookie non Secure)
 #   --sans-nginx      ne pas toucher à nginx (tu as déjà ton serveur web)
+#   --pronote         ajouter le module Pronote (emploi du temps et devoirs)
 #   --oui             répondre oui aux questions (installation automatique)
 #   --desinstaller    arrêter et retirer les services et le site nginx
 #                     (garde les données dans /var/lib/boodle)
@@ -25,10 +26,12 @@ UTIL=boodle
 PORT=3000
 NGINX_CONF=/etc/nginx/conf.d/boodle.conf
 UNITES=(boodle.service boodle-sync.service boodle-sync.timer boodle-backup.service boodle-backup.timer)
+UNITES_PRONOTE=(boodle-pronote.service boodle-pronote.timer)
+VENV=/opt/boodle-pronote
 # clé officielle de github.com (empreinte SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU, docs.github.com)
 GITHUB_KEY='github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'
 
-DOMAINE="" DEPOT="" EXEMPLE=0 HTTP=0 SANS_NGINX=0 OUI=0 DESINSTALLER=0 PURGER=0
+DOMAINE="" DEPOT="" EXEMPLE=0 HTTP=0 SANS_NGINX=0 PRONOTE=0 OUI=0 DESINSTALLER=0 PURGER=0
 
 # ------------------------------------------------------------ affichage
 if [ -t 1 ]; then G=$'\e[1m' V=$'\e[32m' J=$'\e[33m' R=$'\e[31m' B=$'\e[34m' N=$'\e[0m'; else G="" V="" J="" R="" B="" N=""; fi
@@ -61,6 +64,7 @@ while [ $# -gt 0 ]; do
         --exemple) EXEMPLE=1 ;;
         --http) HTTP=1 ;;
         --sans-nginx) SANS_NGINX=1 ;;
+        --pronote) PRONOTE=1 ;;
         --oui|-y) OUI=1 ;;
         --desinstaller) DESINSTALLER=1 ;;
         --purger) PURGER=1 ;;
@@ -76,8 +80,9 @@ command -v systemctl >/dev/null && [ -d /run/systemd/system ] || stop "systemd e
 # ------------------------------------------------------- désinstallation
 if [ "$DESINSTALLER" = 1 ]; then
     etape "Désinstallation de Boodle"
-    systemctl disable --now boodle.service boodle-sync.timer boodle-backup.timer 2>/dev/null || true
-    for u in "${UNITES[@]}"; do rm -f "/etc/systemd/system/$u"; done
+    systemctl disable --now boodle.service boodle-sync.timer boodle-backup.timer boodle-pronote.timer 2>/dev/null || true
+    for u in "${UNITES[@]}" "${UNITES_PRONOTE[@]}"; do rm -f "/etc/systemd/system/$u"; done
+    if [ -d "$VENV" ]; then rm -rf --one-file-system "$VENV"; ok "module Pronote retiré ($VENV)"; fi
     systemctl daemon-reload
     ok "services arrêtés et retirés"
     if [ -f "$NGINX_CONF" ]; then
@@ -90,7 +95,7 @@ if [ "$DESINSTALLER" = 1 ]; then
         alerte "--purger supprime DÉFINITIVEMENT $DATA (comptes, commentaires, sauvegardes) et l'utilisateur $UTIL."
         if [ "$OUI" = 1 ]; then REPONSE=SUPPRIMER; else demander "Tape SUPPRIMER pour confirmer" ""; fi
         if [ "$REPONSE" = SUPPRIMER ]; then
-            rm -rf --one-file-system "$DATA"
+            rm -rf --one-file-system "$DATA"   # contient aussi le jeton Pronote
             userdel "$UTIL" 2>/dev/null || true
             ok "données et utilisateur supprimés"
         else
@@ -267,13 +272,14 @@ fi
 
 # -------------------------------------------------------------- services
 etape "4/5 Services"
-for u in "${UNITES[@]}"; do
+poser_unite() {
     sed -e "s#/srv/boodle#$SRC#g" \
         -e "s#BOODLE_PORT=3000#BOODLE_PORT=$PORT#" \
         -e "s#BOODLE_COOKIE_SECURE=1#BOODLE_COOKIE_SECURE=$((1 - HTTP))#" \
-        "$SRC/deploy/$u" > "/etc/systemd/system/$u.tmp"
-    mv "/etc/systemd/system/$u.tmp" "/etc/systemd/system/$u"
-done
+        "$SRC/deploy/$1" > "/etc/systemd/system/$1.tmp"
+    mv "/etc/systemd/system/$1.tmp" "/etc/systemd/system/$1"
+}
+for u in "${UNITES[@]}"; do poser_unite "$u"; done
 systemctl daemon-reload
 systemctl enable -q boodle.service boodle-backup.timer
 systemctl restart boodle.service
@@ -295,6 +301,30 @@ done
 systemctl is-active -q boodle.service || stop "le service boodle ne démarre pas. Regarde : sudo journalctl -u boodle -n 30"
 ok "API Boodle $VERSION active sur 127.0.0.1:$PORT"
 [ "$HTTP" = 1 ] && alerte "mode --http : cookie non sécurisé, à réserver à un test sur ton réseau local"
+
+# ---------------------------------------------------- Pronote (facultatif)
+if [ "$PRONOTE" = 1 ] || [ -f /etc/systemd/system/boodle-pronote.service ]; then
+    etape "Module Pronote"
+    dpkg -s python3-venv >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv >/dev/null
+    [ -x "$VENV/bin/python" ] || python3 -m venv "$VENV"
+    "$VENV/bin/pip" install -q --disable-pip-version-check -r "$SRC/pronote/requirements.txt"
+    ok "pronotepy $("$VENV/bin/python" -c 'import importlib.metadata as m; print(m.version("pronotepy"))') installé dans $VENV"
+    for u in "${UNITES_PRONOTE[@]}"; do poser_unite "$u"; done
+    systemctl daemon-reload
+    systemctl enable -q --now boodle-pronote.timer
+    ok "synchro toutes les 30 minutes, de 6 h à 22 h"
+    if [ ! -f "$DATA/pronote/identifiants.json" ]; then
+        if [ "$OUI" = 0 ] && [ -r /dev/tty ]; then
+            info "Connexion à ton compte Pronote (ton mot de passe n'est pas enregistré) :"
+            (cd "$SRC/pronote" && en_boodle env BOODLE_DATA_DIR="$DATA" "$VENV/bin/python" connexion.py < /dev/tty) \
+                && systemctl start boodle-pronote.service && ok "première synchro faite" \
+                || alerte "connexion non terminée, relance-la quand tu veux (commande ci-dessous)"
+        fi
+        [ -f "$DATA/pronote/identifiants.json" ] || info "Pour te connecter : cd $SRC/pronote && sudo -u $UTIL $VENV/bin/python connexion.py"
+    else
+        ok "compte Pronote déjà connecté"
+    fi
+fi
 
 # ----------------------------------------------------------------- nginx
 etape "5/5 Serveur web"

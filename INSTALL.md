@@ -28,6 +28,7 @@ Reste le HTTPS, obligatoire pour se connecter : `sudo certbot --nginx -d ton.dom
 | `--exemple` | démarrer avec les fiches d'exemple |
 | `--http` | test sur ton réseau local, sans HTTPS |
 | `--sans-nginx` | ne pas toucher à nginx |
+| `--pronote` | ajouter l'emploi du temps et les devoirs Pronote (voir [pronote/README.md](pronote/README.md)) |
 | `--oui` | aucune question (installation automatique) |
 | `--desinstaller` | arrête et retire les services et le site nginx, **garde** les données |
 | `--desinstaller --purger` | supprime aussi `/var/lib/boodle` et l'utilisateur (demande de taper SUPPRIMER) |

@@ -7,7 +7,7 @@
 **Le site de révision que ta classe héberge elle-même.**
 Fiches, quiz, flashcards et cartes mentales, au même endroit. Libre, gratuit, sans pub et sans traceur.
 
-[![Version](https://img.shields.io/badge/version-1.1.0-1f5fbf)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.2.0-1f5fbf)](CHANGELOG.md)
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 [![Python ≥ 3.11](https://img.shields.io/badge/python-%E2%89%A5%203.11-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Dépendances : 0](https://img.shields.io/badge/d%C3%A9pendances-0-brightgreen)](server/app.py)
@@ -31,6 +31,7 @@ Pense à un « Moodle » fait par et pour les élèves. Une personne installe Bo
 - **Fiches** rangées par matière, par prof et par chapitre, avec une recherche plein texte (les définitions remontent en premier).
 - **Révision active** : quiz interactifs, flashcards, révision espacée (boîtes de Leitner), mode examen chronométré, points faibles, défi de la semaine avec classement (pseudo facultatif).
 - **Cartes mentales** lisibles, documents **PDF** consultables dans la page, images.
+- **Pronote (facultatif)** : emploi du temps et devoirs de la classe sur l'accueil et dans une page Agenda ([pronote/README.md](pronote/README.md)).
 - **Vie de classe** : annonces en markdown, contrôles avec compte à rebours et fiches à réviser, commentaires, réactions 👍 / 🤯, demandes de fiches.
 - **Installation guidée** : un script pour le serveur, puis un assistant dans le navigateur au premier lancement.
 - **Panel admin** : comptes (un par un ou en collant une liste), éditeur de fiches en formulaire (ou en JSON) qui publie dans le dépôt git, statistiques anonymes, modération.
