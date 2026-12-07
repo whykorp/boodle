@@ -31,7 +31,7 @@ Pense à un « Moodle » fait par et pour les élèves. Une personne installe Bo
 - **Fiches** rangées par matière, par prof et par chapitre, avec une recherche plein texte (les définitions remontent en premier).
 - **Révision active** : quiz interactifs, flashcards, révision espacée (boîtes de Leitner), mode examen chronométré, points faibles, défi de la semaine avec classement (pseudo facultatif).
 - **Cartes mentales** lisibles, documents **PDF** consultables dans la page, images.
-- **Pronote (facultatif)** : emploi du temps et devoirs de la classe sur l'accueil et dans une page Agenda ([pronote/README.md](pronote/README.md)).
+- **Pronote (facultatif)** : emploi du temps et devoirs de la classe sur l'accueil et dans une page Agenda, et pour chaque élève qui le veut, **son** Pronote (EDT, devoirs, notes) chiffré avec son mot de passe ([pronote/README.md](pronote/README.md)).
 - **Vie de classe** : annonces en markdown, contrôles avec compte à rebours et fiches à réviser, commentaires, réactions 👍 / 🤯, demandes de fiches.
 - **Installation guidée** : un script pour le serveur, puis un assistant dans le navigateur au premier lancement.
 - **Panel admin** : comptes (un par un ou en collant une liste), éditeur de fiches en formulaire (ou en JSON) qui publie dans le dépôt git, statistiques anonymes, modération.

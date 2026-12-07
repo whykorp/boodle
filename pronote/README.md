@@ -6,6 +6,8 @@ Affiche dans Boodle l'**emploi du temps** et les **devoirs** de la classe, lus s
 
 Seules les informations communes à la classe sont récupérées : **jamais les notes, absences ou messages**.
 
+Et, si l'élève le veut, **son propre Pronote** (voir « Mon Pronote » plus bas) : son emploi du temps, ses devoirs et ses notes, visibles par lui seul.
+
 ## Comment ça marche
 - Pronote n'a pas d'API publique pour les élèves : le module utilise [pronotepy](https://github.com/bain3/pronotepy) (MIT, non officiel), installé dans un environnement à part (`/opt/boodle-pronote`). Boodle lui-même reste sans dépendance.
 - Tu te connectes **une fois** avec ton compte élève (ou un QR code). Le mot de passe sert à obtenir un **jeton « appli mobile »** puis il est oublié. Seul ce jeton est gardé, dans `/var/lib/boodle/pronote/comptes/<nom>/identifiants.json` (lisible par l'utilisateur `boodle` seul). Il change à chaque synchro.
@@ -42,6 +44,17 @@ sudo -u boodle /opt/boodle-pronote/bin/python /srv/boodle/pronote/connexion.py -
 - Chaque élève coche **ses groupes** dans « Mon compte ». L'accueil et l'Agenda n'affichent alors que ses cours et devoirs, plus ceux de toute la classe. « Voir tous les groupes » reste possible dans l'Agenda.
 - Le jeton d'un compte permet de **lire** ce compte Pronote : ne branche le compte d'un camarade qu'avec son accord. Le plus simple est qu'il tape lui-même ses identifiants dans `connexion.py`, ou qu'il passe par le QR code. Boodle ne garde que l'emploi du temps et les devoirs.
 - Retirer un compte : `sudo rm -r /var/lib/boodle/pronote/comptes/<nom>`.
+
+## Mon Pronote (chaque élève connecte le sien)
+Dès que `/opt/boodle-pronote` existe (`install.sh --pronote` ou les trois premières commandes de « Installer »), une section **« Connecter mon Pronote »** apparaît dans « Mon compte ». L'élève donne l'adresse de son Pronote (celle qui finit par `eleve.html`), son ENT éventuel, ses identifiants, et son mot de passe Boodle. Il obtient la page **Mon Pronote** (`#/pronote`, onglets Emploi du temps, Devoirs, Notes) et son propre agenda sur l'accueil. Pas besoin du timer ni d'un compte « classe » pour ça.
+
+Ce que Boodle garde, et comment :
+- Le mot de passe Pronote sert **une seule fois** à obtenir un jeton d'appli mobile ; il n'est jamais enregistré.
+- Le jeton est **chiffré** (AES-256-GCM) avec une clé tirée du mot de passe Boodle de l'élève (scrypt, sel propre à chaque élève). La base ne contient que le jeton chiffré ; la clé vit seulement dans un cookie `HttpOnly` du navigateur de l'élève. Ni l'admin ni une copie de la base ne permettent de le lire.
+- Les **notes ne sont jamais écrites sur le disque** : `worker.py` les lit à la demande, l'API les garde 10 minutes en mémoire pour l'élève seul.
+- Si le cookie manque (autre appareil, cookies effacés), Boodle demande le mot de passe Boodle pour « déverrouiller ». Changer son mot de passe re-chiffre le jeton ; une réinitialisation par un admin supprime la connexion (l'élève la refait).
+- Limite honnête : quelqu'un qui contrôle le serveur (root) pourrait modifier le code pour capturer la clé au prochain passage de l'élève. Ne l'installe que là où la classe te fait confiance.
+- Les comptes avec double authentification Pronote ne sont pas pris en charge pour l'instant.
 
 ## Tester sans compte
 ```bash

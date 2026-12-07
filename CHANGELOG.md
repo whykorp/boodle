@@ -7,6 +7,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 ### Ajouté
 - **Module Pronote (facultatif)** : emploi du temps (salles, cours annulés ou modifiés, contrôles) et devoirs de la classe, dans un bloc « Aujourd'hui » sur l'accueil et une page Agenda. Connexion par jeton « appli mobile » (le mot de passe n'est pas gardé), synchro toutes les 30 minutes par `boodle-pronote.timer`, bibliothèque pronotepy isolée dans `/opt/boodle-pronote`. Jamais de notes ni d'absences.
 - **Plusieurs comptes Pronote** (un par groupe : P1, P2, SISR…) fusionnés ; chaque élève coche ses groupes dans « Mon compte » et ne voit que ses cours et devoirs (« Voir tous les groupes » dans l'Agenda).
+- **Pronote personnel** : chaque élève peut connecter son propre Pronote dans « Mon compte » et retrouver son emploi du temps, ses devoirs et **ses notes** (moyennes, notes par matière, moyennes de classe) dans la page « Mon Pronote ». Le jeton est chiffré (AES-256-GCM) avec une clé tirée de son mot de passe Boodle et gardée seulement dans son navigateur : l'admin ne peut ni le lire ni voir les notes, qui ne sont jamais enregistrées.
 - `install.sh --pronote`, mode démo (`synchro.py --demo`).
 
 ## [1.1.0] - 2026-12-07

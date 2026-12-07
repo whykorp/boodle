@@ -88,6 +88,14 @@ def init_db():
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             expire INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS pronote_perso (
+            user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            sel TEXT NOT NULL,
+            verif TEXT NOT NULL,
+            chiffre TEXT NOT NULL,
+            nom TEXT NOT NULL DEFAULT '',
+            cree_le INTEGER NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS demandes (
             id INTEGER PRIMARY KEY,
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -601,6 +609,7 @@ def compte_modifier(admin, u, data):
             pw = generer_mdp() if genere else verifier_mdp(pw)
             c.execute("UPDATE users SET pw_hash = ? WHERE id = ?", (hash_password(pw), row["id"]))
             c.execute("DELETE FROM sessions WHERE user_id = ?", (row["id"],))
+            c.execute("DELETE FROM pronote_perso WHERE user_id = ?", (row["id"],))  # jeton illisible sans l'ancien mot de passe
             res["mot_de_passe"] = pw if genere else None
         journaliser(c, admin["username"], "modification compte",
                     u + " " + ",".join(sorted(k for k in data if k != "password")))
@@ -1057,6 +1066,170 @@ def groupes_modifier(user, data):
     return {"ok": True}
 
 
+# ------------------------------------- Pronote personnel (chaque élève son compte)
+# Le jeton Pronote de l'élève est chiffré (AES-GCM, dans pronote/worker.py) avec une clé
+# dérivée de SON mot de passe Boodle. La clé n'existe que dans un cookie HttpOnly de
+# l'élève : sans lui, ni l'admin ni le serveur ne peuvent relire le jeton. Les notes ne
+# sont jamais écrites sur le disque (cache mémoire de 10 minutes).
+
+PRONOTE_PY = Path(env("PRONOTE_PYTHON", "/opt/boodle-pronote/bin/python"))
+PRONOTE_WORKER = Path(__file__).resolve().parent.parent / "pronote" / "worker.py"
+COOKIE_CLE = "boodle_pk"
+PERSO_CACHE_S = 600
+_perso_cache = {}
+_perso_verrous = {}
+_perso_verrou_global = threading.Lock()
+_perso_places = threading.Semaphore(2)   # 2 connexions Pronote en même temps maximum (mémoire)
+_ent_cache = []
+
+
+class ErreurPronote(ValueError):
+    pass
+
+
+def pronote_perso_dispo():
+    return PRONOTE_PY.exists() and PRONOTE_WORKER.exists()
+
+
+def cle_pronote(pw, sel):
+    k = hashlib.scrypt(pw.encode(), salt=bytes.fromhex(sel), n=2 ** 14, r=8, p=1, dklen=32)
+    return base64.b64encode(k).decode()
+
+
+def verif_cle(cle):
+    return hashlib.sha256(("verif:" + cle).encode()).hexdigest()
+
+
+def worker(req, timeout=60):
+    if not pronote_perso_dispo():
+        raise ErreurPronote("le module Pronote n'est pas installé sur ce serveur")
+    with _perso_places:
+        try:
+            r = subprocess.run([str(PRONOTE_PY), "-B", str(PRONOTE_WORKER)], input=json.dumps(req), text=True,
+                               capture_output=True, timeout=timeout, cwd=str(PRONOTE_WORKER.parent),
+                               env={"PATH": "/usr/bin:/bin", "HOME": str(DATA_DIR), "BOODLE_DATA_DIR": str(DATA_DIR),
+                                    "PYTHONDONTWRITEBYTECODE": "1"})
+        except subprocess.TimeoutExpired:
+            raise ErreurPronote("Pronote met trop de temps à répondre, réessaie") from None
+    try:
+        rep = json.loads(r.stdout or "{}")
+    except ValueError:
+        log.warning("worker pronote : sortie illisible (code %s)", r.returncode)
+        raise ErreurPronote("erreur interne du module Pronote") from None
+    if rep.get("erreur") and "chiffre" not in rep:
+        raise ErreurPronote(rep["erreur"])
+    return rep
+
+
+def _verrou(uid):
+    with _perso_verrou_global:
+        return _perso_verrous.setdefault(uid, threading.Lock())
+
+
+def pronote_perso_etat(user, cle):
+    if not pronote_perso_dispo():
+        return {"dispo": False}
+    with db() as c:
+        r = c.execute("SELECT verif, nom, cree_le FROM pronote_perso WHERE user_id = ?", (user["id"],)).fetchone()
+    if not r:
+        return {"dispo": True, "connecte": False}
+    return {"dispo": True, "connecte": True, "nom": r["nom"], "depuis": r["cree_le"],
+            "verrouille": not cle or verif_cle(cle) != r["verif"]}
+
+
+def pronote_ent():
+    if not _ent_cache:
+        _ent_cache.extend(worker({"op": "ent"}).get("ent", []))
+    return {"ent": _ent_cache}
+
+
+def _verifier_boodle(user, pw):
+    if RATE.blocked("pn:" + user["username"]):
+        raise ErreurPronote("trop d'essais, réessaie dans 15 minutes")
+    with db() as c:
+        row = c.execute("SELECT pw_hash FROM users WHERE id = ?", (user["id"],)).fetchone()
+    if not check_password(str(pw or "")[:256], row["pw_hash"]):
+        RATE.fail("pn:" + user["username"])
+        raise ErreurPronote("mot de passe Boodle incorrect")
+
+
+def pronote_perso_connecter(user, data):
+    _verifier_boodle(user, data.get("boodle"))
+    sel = secrets.token_hex(16)
+    cle = cle_pronote(str(data.get("boodle")), sel)
+    ent = str(data.get("ent") or "")[:60]
+    if ent and ent not in pronote_ent()["ent"]:
+        raise ErreurPronote("ENT inconnu")
+    rep = worker({"op": "connecter", "cle": cle, "url": str(data.get("url", ""))[:300], "ent": ent,
+                  "username": str(data.get("username", ""))[:120], "password": str(data.get("password", ""))[:256]})
+    with db() as c:
+        c.execute("INSERT INTO pronote_perso (user_id, sel, verif, chiffre, nom, cree_le) VALUES (?, ?, ?, ?, ?, ?) "
+                  "ON CONFLICT(user_id) DO UPDATE SET sel = excluded.sel, verif = excluded.verif, "
+                  "chiffre = excluded.chiffre, nom = excluded.nom, cree_le = excluded.cree_le",
+                  (user["id"], sel, verif_cle(cle), rep["chiffre"], rep.get("nom", ""), int(time.time())))
+    _perso_cache.pop(user["id"], None)
+    return cle, {"ok": True, "nom": rep.get("nom", "")}
+
+
+def pronote_perso_deverrouiller(user, data):
+    _verifier_boodle(user, data.get("boodle"))
+    return cle_depuis_mdp(user["id"], str(data.get("boodle")))
+
+
+def cle_depuis_mdp(user_id, pw):
+    """Clé Pronote de l'élève (None s'il n'a pas connecté son Pronote)."""
+    with db() as c:
+        r = c.execute("SELECT sel FROM pronote_perso WHERE user_id = ?", (user_id,)).fetchone()
+    return cle_pronote(pw, r["sel"]) if r else None
+
+
+def pronote_perso_deconnecter(user):
+    with db() as c:
+        c.execute("DELETE FROM pronote_perso WHERE user_id = ?", (user["id"],))
+    _perso_cache.pop(user["id"], None)
+    return {"ok": True}
+
+
+def pronote_perso_rechiffrer(user_id, ancien_pw, nouveau_pw):
+    """Après un changement de mot de passe Boodle. Renvoie la nouvelle clé (ou None)."""
+    with db() as c:
+        r = c.execute("SELECT sel, chiffre FROM pronote_perso WHERE user_id = ?", (user_id,)).fetchone()
+    if not r:
+        return None
+    ancienne, nouvelle = cle_pronote(ancien_pw, r["sel"]), cle_pronote(nouveau_pw, r["sel"])
+    try:
+        rep = worker({"op": "rechiffrer", "chiffre": r["chiffre"], "ancienne": ancienne, "nouvelle": nouvelle})
+    except ErreurPronote:
+        pronote_perso_deconnecter({"id": user_id})
+        return None
+    with db() as c:
+        c.execute("UPDATE pronote_perso SET chiffre = ?, verif = ? WHERE user_id = ?",
+                  (rep["chiffre"], verif_cle(nouvelle), user_id))
+    return nouvelle
+
+
+def pronote_perso_donnees(user, cle, forcer=False):
+    uid = user["id"]
+    with _verrou(uid):   # le jeton change à chaque connexion : jamais deux à la fois
+        en_cache = _perso_cache.get(uid)
+        if en_cache and not forcer and time.time() - en_cache[0] < PERSO_CACHE_S:
+            return en_cache[1]
+        with db() as c:
+            r = c.execute("SELECT verif, chiffre FROM pronote_perso WHERE user_id = ?", (uid,)).fetchone()
+        if not r:
+            raise ErreurPronote("Pronote non connecté")
+        if not cle or verif_cle(cle) != r["verif"]:
+            raise ErreurPronote("verrouille")
+        rep = worker({"op": "lire", "cle": cle, "chiffre": r["chiffre"], "jours": 14})
+        with db() as c:
+            c.execute("UPDATE pronote_perso SET chiffre = ? WHERE user_id = ?", (rep["chiffre"], uid))
+        if rep.get("erreur"):
+            raise ErreurPronote(rep["erreur"])
+        donnees = {k: rep.get(k) for k in ("maj", "edt", "devoirs", "notes", "avertissements") if k in rep}
+        _perso_cache[uid] = (time.time(), donnees)
+        return donnees
+
+
 # ------------------------------------------------ import de comptes
 
 MAX_IMPORT = 300
@@ -1431,7 +1604,8 @@ class Handler(BaseHTTPRequestHandler):
         if "Cache-Control" not in (headers or {}):
             self.send_header("Cache-Control", "no-store")
         for k, v in (headers or {}).items():
-            self.send_header(k, v)
+            for x in (v if isinstance(v, list) else [v]):
+                self.send_header(k, x)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -1443,10 +1617,10 @@ class Handler(BaseHTTPRequestHandler):
         self.json(code, {"erreur": msg})
 
     # -- session
-    def _cookie(self):
+    def _cookie(self, nom=COOKIE_NAME):
         for part in self.headers.get("Cookie", "").split(";"):
             k, _, v = part.strip().partition("=")
-            if k == COOKIE_NAME and v:
+            if k == nom and v:
                 return v
         return None
 
@@ -1461,8 +1635,8 @@ class Handler(BaseHTTPRequestHandler):
                 (token_hash(tok), int(time.time()))).fetchone()
         return dict(row) if row else None
 
-    def cookie_header(self, tok, age):
-        attrs = [f"{COOKIE_NAME}={tok}", "Path=/", "HttpOnly", "SameSite=Strict",
+    def cookie_header(self, tok, age, nom=COOKIE_NAME):
+        attrs = [f"{nom}={tok}", "Path=/", "HttpOnly", "SameSite=Strict",
                  f"Max-Age={age}"]
         if COOKIE_SECURE:
             attrs.append("Secure")
@@ -1496,16 +1670,18 @@ class Handler(BaseHTTPRequestHandler):
         if chemin == "/api/sante":
             return self.json(200, {"ok": True, "version": VERSION})
         if chemin == "/api/config":
-            return self.json(200, config_site() | ({"installation": True} if installation_ouverte() else {}))
+            return self.json(200, config_site() | {"pronote_perso": pronote_perso_dispo()}
+                             | ({"installation": True} if installation_ouverte() else {}))
         user = self.utilisateur()
         if chemin == "/api/moi":
             if not user:
                 return self.erreur(401, "non connecté")
             with db() as c:
                 pr = c.execute("SELECT pseudo, classement FROM users WHERE id = ?", (user["id"],)).fetchone()
+                pn = c.execute("SELECT 1 FROM pronote_perso WHERE user_id = ?", (user["id"],)).fetchone()
             return self.json(200, {"username": user["username"], "nom": user["nom"],
                                    "role": user["role"], "pseudo": pr["pseudo"] or "",
-                                   "classement": bool(pr["classement"])})
+                                   "classement": bool(pr["classement"]), "pronote": bool(pn)})
         if not user:
             return self.erreur(401, "non connecté")
         if chemin == "/api/fiches":
@@ -1522,6 +1698,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(200, reglages_lire())
         if chemin == "/api/pronote":
             return self.json(200, pronote_lire(user))
+        if chemin.startswith("/api/moi/pronote"):
+            try:
+                if chemin == "/api/moi/pronote":
+                    return self.json(200, pronote_perso_etat(user, self._cookie(COOKIE_CLE)))
+                if chemin == "/api/moi/pronote/ent":
+                    return self.json(200, pronote_ent())
+                if chemin == "/api/moi/pronote/donnees":
+                    forcer = "forcer=1" in (url.query or "")
+                    return self.json(200, pronote_perso_donnees(user, self._cookie(COOKIE_CLE), forcer))
+            except ErreurPronote as e:
+                return self.json(423 if str(e) == "verrouille" else 400, {"erreur": str(e)})
+            return self.erreur(404, "route inconnue")
         if chemin == "/api/defi":
             return self.json(200, defi_etat(user))
         m = re.match(r"^/api/fiches/([a-z0-9-]+)/reactions$", chemin)
@@ -1592,7 +1780,7 @@ class Handler(BaseHTTPRequestHandler):
                 with db() as c:
                     c.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash(tok),))
             return self.json(200, {"ok": True},
-                             {"Set-Cookie": self.cookie_header("", 0)})
+                             {"Set-Cookie": [self.cookie_header("", 0), self.cookie_header("", 0, COOKIE_CLE)]})
         if chemin == "/api/installation":
             try:
                 return self.installation(self.corps_json(64 * 1024))
@@ -1612,7 +1800,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.connexion(data)
         try:
             if chemin == "/api/moi/motdepasse":
-                return self.json(200, self.changer_mdp(user, data))
+                res, cle = self.changer_mdp(user, data)
+                return self.json(200, res, {"Set-Cookie": self.cookie_header(cle, SESSION_DAYS * 86400, COOKIE_CLE)} if cle else None)
+            if chemin in ("/api/moi/pronote/connecter", "/api/moi/pronote/deverrouiller"):
+                try:
+                    if chemin.endswith("connecter") and not chemin.endswith("deconnecter"):
+                        cle, res = pronote_perso_connecter(user, data)
+                    else:
+                        cle, res = pronote_perso_deverrouiller(user, data), {"ok": True}
+                except ErreurPronote as e:
+                    return self.erreur(400, str(e))
+                return self.json(200, res, {"Set-Cookie": self.cookie_header(cle, SESSION_DAYS * 86400, COOKIE_CLE)})
+            if chemin == "/api/moi/pronote/deconnecter":
+                return self.json(200, pronote_perso_deconnecter(user), {"Set-Cookie": self.cookie_header("", 0, COOKIE_CLE)})
             if chemin == "/api/demandes":
                 return self.json(200, demande_creer(user, data))
             if chemin == "/api/moi/profil":
@@ -1673,12 +1873,13 @@ class Handler(BaseHTTPRequestHandler):
             if not check_password(str(data.get("ancien", ""))[:256], row["pw_hash"]):
                 raise ErreurAdmin("ancien mot de passe incorrect")
             pw = verifier_mdp(data.get("nouveau"))
+            ancien = str(data.get("ancien", ""))[:256]
             tok = self._cookie()
             c.execute("UPDATE users SET pw_hash = ? WHERE id = ?", (hash_password(pw), user["id"]))
             c.execute("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?",
                       (user["id"], token_hash(tok or "")))
             journaliser(c, user["username"], "changement mot de passe", user["username"])
-        return {"ok": True}
+        return {"ok": True}, pronote_perso_rechiffrer(user["id"], ancien, pw)
 
     def connexion(self, data):
         username = str(data.get("username", ""))[:64].strip().lower()
@@ -1692,7 +1893,11 @@ class Handler(BaseHTTPRequestHandler):
         if not row or not ok or not row["actif"]:
             RATE.fail(username)
             return self.erreur(401, "identifiant ou mot de passe incorrect")
-        return self.json(200, {"ok": True}, {"Set-Cookie": self.ouvrir_session(row["id"])})
+        cookies = [self.ouvrir_session(row["id"])]
+        cle = cle_depuis_mdp(row["id"], pw)
+        if cle:
+            cookies.append(self.cookie_header(cle, SESSION_DAYS * 86400, COOKIE_CLE))
+        return self.json(200, {"ok": True}, {"Set-Cookie": cookies})
 
     def ouvrir_session(self, user_id):
         tok = secrets.token_urlsafe(32)

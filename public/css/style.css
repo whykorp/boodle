@@ -579,3 +579,26 @@ section.installation .btn { width: auto; }
 .pn-jour.auj h2 { color: var(--accent); }
 .pn-maj { font-size: .88rem; }
 @media print { .pn-zone { display: none; } }
+
+/* Pronote personnel : notes */
+.pn-attente { min-height: 0; }
+.pn-liste-devoirs { list-style: none; padding: 0; display: grid; gap: .6rem; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.pn-notes-tete { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; margin: .8rem 0 1rem; }
+.pn-notes-tete select { padding: .5rem .8rem; font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; }
+.pn-generale { display: flex; align-items: baseline; gap: .6rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: .6rem 1rem; box-shadow: var(--ombre); }
+.pn-generale strong { font-size: 1.6rem; }
+.pn-generale small { color: var(--muted); }
+.pn-matieres { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.pn-matiere { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: .8rem 1rem; box-shadow: var(--ombre); }
+.pn-matiere header { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; }
+.pn-matiere h3 { margin: 0; font-size: 1.02rem; }
+.pn-matiere > p { margin: .2rem 0 .5rem; font-size: .88rem; }
+.pn-moy { font-size: 1.35rem; }
+.pn-notes-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
+.pn-notes-liste li { display: flex; gap: .7rem; align-items: center; }
+.pn-note { min-width: 3.4rem; text-align: center; font-weight: 700; padding: .2rem .4rem; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.pn-note-info { display: flex; flex-direction: column; }
+.pn-note-info small { color: var(--muted); }
+.n-bien { color: var(--astuce); } .n-moyen { color: var(--info); } .n-faible { color: var(--attention); }
+.pn-note.n-bien, .pn-generale.n-bien strong { border-color: color-mix(in srgb, var(--astuce) 40%, transparent); }
+.pn-note.n-faible { border-color: color-mix(in srgb, var(--attention) 40%, transparent); }

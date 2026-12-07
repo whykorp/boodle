@@ -27,7 +27,7 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-MemoryMax=250M
+MemoryMax=400M
 
 [Install]
 WantedBy=multi-user.target

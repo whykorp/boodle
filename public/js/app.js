@@ -138,6 +138,7 @@
       else if (parts[0] === "defi") await pageDefi();
       else if (parts[0] === "controles") await pageControles();
       else if (parts[0] === "agenda") await pageAgenda(params);
+      else if (parts[0] === "pronote") await pageMonPronote(params);
       else if (parts[0] === "controle" && parts[1]) await pageControle(parts[1]);
       else if (parts[0] === "admin" && moi.role !== "admin") vider(el("p", { class: "erreur", text: "Réservé aux admins." }));
       else if (parts[0] === "admin" && parts[1] === "fiche") await pageEditeur(parts[2] || null);
@@ -423,6 +424,7 @@
         el("a", { class: "hero-btn", href: "#/examen", text: "🎯 Mode examen" }),
         el("a", { class: "hero-btn", href: "#/defi", text: "🏆 Défi de la semaine" }),
         el("a", { class: "hero-btn discret", href: "#/progression" }, (() => { const s = serie(); return s ? `🔥 ${s} j · Ma progression` : "📊 Ma progression"; })()),
+        moi.pronote ? el("a", { class: "hero-btn discret", href: "#/pronote", text: "🎓 Mon Pronote" }) : null,
         (() => { const n = Object.keys(local.lire("ratees", {})).length; return n ? el("a", { class: "hero-btn discret", href: "#/points-faibles", text: `🩹 Points faibles (${n})` }) : null; })(),
         el("a", { class: "hero-btn discret", href: "#/proposer", text: "✚ Proposer" }),
         el("a", { class: "hero-btn discret", href: "#/demandes", text: "Mes demandes" })),
@@ -434,8 +436,11 @@
       el("a", { class: "btn secondaire petit", href: "#/revision?m=" + encodeURIComponent(m), text: `🔁 Réviser ${m}` }),
       el("a", { class: "btn secondaire petit", href: "#/examen?m=" + encodeURIComponent(m), text: `🎯 Examen ${m}` })) : null;
     const regl = m ? null : await reglages();
-    const pn = m ? null : await pronote();
-    vider(regl ? bandeauxAnnonces(regl) : null, m ? null : hero, pn ? blocAujourdhui(pn) : null, regl ? prochainsControles(regl) : null, tabsM, tabsP, raccourcis,
+    const pn = m || moi.pronote ? null : await pronote();
+    const zonePerso = !m && moi.pronote ? el("div", { class: "pn-attente" }) : null;
+    if (zonePerso) pronotePerso().then(d => zonePerso.replaceWith(blocAujourdhui({ ...d, mes_groupes: [], groupes: [] }, true) || ""))
+      .catch(async () => { const c = await pronote(); zonePerso.replaceWith((c && blocAujourdhui(c)) || ""); });
+    vider(regl ? bandeauxAnnonces(regl) : null, m ? null : hero, pn ? blocAujourdhui(pn) : zonePerso, regl ? prochainsControles(regl) : null, tabsM, tabsP, raccourcis,
       el("div", { class: "barre-vues" }, genres, filtreTags, bascule), sections);
     main.querySelectorAll('.tabs [aria-current="page"]').forEach(a => { const t = a.parentElement; t.scrollLeft = a.offsetLeft - t.offsetLeft - (t.clientWidth - a.offsetWidth) / 2; });
     window.scrollTo(0, 0);
@@ -1661,7 +1666,7 @@
       p.maj ? "Pronote, mis à jour " + nomJour(p.maj.slice(0, 10)).toLowerCase() + " à " + heure(p.maj) : "Pas encore synchronisé",
       p.erreurs ? el("span", { class: "erreur", text: ` · synchro en échec (${heure(p.erreur_le || "T00:00")}) : ` + Object.entries(p.erreurs).map(([k, v]) => (k === "*" ? "" : k + " : ") + v).join(" ; ") }) : null);
   }
-  function blocAujourdhui(brut) {
+  function blocAujourdhui(brut, perso) {
     const p = filtrer(brut, false);
     const maintenant = new Date(), auj = jourISO(maintenant), hm = `${deux(maintenant.getHours())}:${deux(maintenant.getMinutes())}`;
     const parJour = {};
@@ -1671,7 +1676,7 @@
     const aFaire = p.devoirs.filter(d => d.date > auj).slice(0, 4);
     if (!jour && !aFaire.length) return null;
     return el("section", { class: "pn-zone" },
-      el("div", { class: "ctrls-tete" }, el("h2", { text: "🗓️ " + (jour ? nomJour(jour) : "Agenda") }), el("a", { class: "voir-tout", href: "#/agenda", text: "Agenda complet →" })),
+      el("div", { class: "ctrls-tete" }, el("h2", { text: "🗓️ " + (jour ? nomJour(jour) : "Agenda") }), el("a", { class: "voir-tout", href: perso ? "#/pronote" : "#/agenda", text: perso ? "Mon Pronote →" : "Agenda complet →" })),
       el("div", { class: "pn-grille" },
         jour ? el("ul", { class: "pn-cours" }, parJour[jour].map(ligneCours)) : el("p", { class: "vide", text: "Pas de cours prévu." }),
         el("div", { class: "pn-devoirs" }, el("h3", { text: "📚 À faire" }),
@@ -1704,6 +1709,143 @@
           jours[j].devoirs.length ? el("div", { class: "pn-devoirs" }, el("h3", { text: "📚 À rendre ce jour" }), el("ul", {}, jours[j].devoirs.map(d => carteDevoir(d, false)))) : el("div")))) :
         el("p", { class: "vide", text: "Rien à venir pour l'instant." }));
     window.scrollTo(0, 0);
+  }
+
+  // ---------- Pronote personnel : chacun connecte son compte (EDT, devoirs, notes)
+  let cachePerso = null;
+  async function pronotePerso(forcer) {
+    if (forcer || !cachePerso || Date.now() - cachePerso.t > 5 * 60000) {
+      cachePerso = { t: Date.now(), d: await api("moi/pronote/donnees" + (forcer ? "?forcer=1" : "")) };
+    }
+    return cachePerso.d;
+  }
+
+  function formDeverrouiller(apres) {
+    const pw = el("input", { id: "pk", type: "password", autocomplete: "current-password", required: true });
+    const msg = el("p", { class: "erreur", role: "alert" });
+    const f = el("form", { class: "form" }, el("h2", { text: "🔒 Déverrouiller mon Pronote" }),
+      el("p", { class: "vide", text: "Ton jeton Pronote est chiffré avec ton mot de passe Boodle. Retape-le pour le déverrouiller sur cet appareil." }),
+      el("label", { for: "pk", text: "Mot de passe Boodle" }), pw, el("button", { class: "btn", type: "submit", text: "Déverrouiller" }), msg);
+    f.addEventListener("submit", async ev => {
+      ev.preventDefault();
+      try { await api("moi/pronote/deverrouiller", { method: "POST", body: JSON.stringify({ boodle: pw.value }) }); apres(); }
+      catch (e) { msg.textContent = e.message; pw.value = ""; }
+    });
+    return f;
+  }
+
+  async function sectionPronoteCompte() {
+    const etat = await api("moi/pronote");
+    if (!etat.dispo) return null;
+    const zone = el("div");
+    const recharger = async () => { moi = await api("moi"); cachePerso = null; zone.replaceWith(await sectionPronoteCompte() || ""); };
+    if (etat.connecte && etat.verrouille) {
+      zone.append(formDeverrouiller(recharger));
+      return zone;
+    }
+    if (etat.connecte) {
+      const msg = el("p", { role: "status" });
+      zone.append(el("div", { class: "form" }, el("h2", { text: "🎓 Mon Pronote" }),
+        el("p", {}, "Connecté en tant que ", el("strong", { text: etat.nom || "?" }), " ✓"),
+        el("p", {}, el("a", { class: "btn", href: "#/pronote", text: "Voir mon Pronote" })),
+        el("button", { type: "button", class: "btn danger", text: "Déconnecter mon Pronote", onclick: async () => {
+          if (!confirm("Déconnecter ton Pronote ? Le jeton chiffré est supprimé de Boodle.")) return;
+          try { await api("moi/pronote/deconnecter", { method: "POST", body: "{}" }); await recharger(); } catch (e) { msg.textContent = e.message; }
+        } }), msg));
+      return zone;
+    }
+    const url = el("input", { id: "pu", type: "url", required: true, placeholder: "https://0750000a.index-education.net/pronote/eleve.html", autocomplete: "off" });
+    const ent = el("select", { id: "pe" }, el("option", { value: "", text: "Aucun : je me connecte directement sur Pronote" }));
+    api("moi/pronote/ent").then(r => r.ent.forEach(n => ent.append(el("option", { value: n, text: n.replace(/_/g, " ") })))).catch(() => {});
+    const u = el("input", { id: "pi", required: true, autocomplete: "off", autocapitalize: "none" });
+    const pw = el("input", { id: "pp", type: "password", required: true, autocomplete: "off" });
+    const bpw = el("input", { id: "pb", type: "password", required: true, autocomplete: "current-password" });
+    const msg = el("p", { class: "erreur", role: "alert" });
+    const bouton = el("button", { class: "btn", type: "submit", text: "Connecter mon Pronote" });
+    const f = el("form", { class: "form" }, el("h2", { text: "🎓 Connecter mon Pronote" }),
+      el("p", { text: "Retrouve ton emploi du temps, tes devoirs et tes notes directement dans Boodle." }),
+      el("div", { class: "encadre info" }, el("strong", { text: "🔐 Ce qui est gardé" }),
+        el("p", { text: "Ton mot de passe Pronote sert une seule fois et n'est jamais enregistré. Boodle garde un jeton d'appli mobile, chiffré avec ton mot de passe Boodle : même l'admin du site ne peut pas le lire. Tes notes ne sont jamais enregistrées et ne sont visibles que par toi." })),
+      el("label", { for: "pu", text: "Adresse de ton Pronote (celle qui finit par eleve.html)" }), url,
+      el("label", { for: "pe", text: "ENT" }), ent,
+      el("label", { for: "pi", text: "Identifiant Pronote (ou ENT)" }), u,
+      el("label", { for: "pp", text: "Mot de passe Pronote (ou ENT)" }), pw,
+      el("label", { for: "pb", text: "Ton mot de passe Boodle (pour chiffrer le jeton)" }), bpw,
+      bouton, msg);
+    f.addEventListener("submit", async ev => {
+      ev.preventDefault();
+      msg.textContent = ""; bouton.disabled = true; bouton.textContent = "Connexion à Pronote…";
+      try {
+        await api("moi/pronote/connecter", { method: "POST", body: JSON.stringify({ url: url.value.trim(), ent: ent.value, username: u.value, password: pw.value, boodle: bpw.value }) });
+        pw.value = ""; bpw.value = "";
+        await recharger();
+      } catch (e) { msg.textContent = e.message; bouton.disabled = false; bouton.textContent = "Connecter mon Pronote"; pw.value = ""; }
+    });
+    zone.append(f);
+    return zone;
+  }
+
+  const virgule = x => parseFloat(String(x || "").replace(",", "."));
+  function couleurNote(v, sur) {
+    const n = virgule(v) / (virgule(sur) || 20) * 20;
+    return isNaN(n) ? "" : n >= 14 ? " n-bien" : n >= 10 ? " n-moyen" : " n-faible";
+  }
+
+  async function pageMonPronote(params) {
+    titrer("Mon Pronote");
+    const onglet = params.get("o") || "edt";
+    const tete = el("div", { class: "pn-tete" }, el("h1", { text: "🎓 Mon Pronote" }));
+    vider(tete, el("p", { class: "vide", text: "Connexion à Pronote…" }));
+    let d;
+    try { d = await pronotePerso(params.get("forcer") === "1"); }
+    catch (e) {
+      if (e.message === "verrouille") return vider(tete, formDeverrouiller(() => rendre()));
+      if (e.message === "Pronote non connecté") return vider(tete, el("p", {}, "Ton Pronote n'est pas connecté. ", el("a", { href: "#/compte", text: "Connecte-le dans Mon compte" }), "."));
+      return vider(tete, el("p", { class: "erreur", text: e.message }), el("p", {}, el("a", { href: "#/pronote?forcer=1&o=" + onglet, class: "btn secondaire", text: "Réessayer" })));
+    }
+    const tabs = el("nav", { class: "tabs sous", "aria-label": "Mon Pronote" },
+      [["edt", "🗓️ Emploi du temps"], ["devoirs", "📚 Devoirs"], ["notes", "📈 Notes"]].map(([k, t]) =>
+        el("a", { class: "tab", href: "#/pronote?o=" + k, "aria-current": k === onglet ? "page" : null, text: t })));
+    const maj = el("p", { class: "vide pn-maj" }, "Mis à jour " + (d.maj ? nomJour(d.maj.slice(0, 10)).toLowerCase() + " à " + heure(d.maj) : "?") + " · ",
+      el("a", { href: "#/pronote?forcer=1&o=" + onglet, text: "actualiser" }),
+      (d.avertissements || []).length ? el("span", { class: "erreur", text: " · incomplet : " + d.avertissements.join(", ") }) : null);
+    let corps;
+    const auj = jourISO(new Date());
+    if (onglet === "notes") corps = vueNotes(d.notes || [], params.get("p"));
+    else if (onglet === "devoirs") {
+      const dev = (d.devoirs || []).filter(x => x.date >= auj);
+      corps = dev.length ? el("ul", { class: "pn-liste-devoirs" }, dev.map(x => carteDevoir(x, true))) : el("p", { class: "vide", text: "Aucun devoir à venir 🎉" });
+    } else {
+      const jours = {};
+      (d.edt || []).forEach(c => { const j = c.debut.slice(0, 10); if (j >= auj) (jours[j] ||= []).push(c); });
+      corps = Object.keys(jours).length ? Object.keys(jours).sort().map(j => el("section", { class: "pn-jour" + (j === auj ? " auj" : "") },
+        el("h2", { text: nomJour(j) }), el("ul", { class: "pn-cours" }, jours[j].map(ligneCours)))) : el("p", { class: "vide", text: "Pas de cours dans les 14 prochains jours." });
+    }
+    vider(tete, tabs, maj, corps);
+    window.scrollTo(0, 0);
+  }
+
+  function vueNotes(periodes, choix) {
+    if (!periodes.length) return el("p", { class: "vide", text: "Aucune note pour l'instant." });
+    const auj = jourISO(new Date());
+    const defaut = periodes.findIndex(p => p.debut <= auj && auj <= p.fin);
+    const i = choix !== null && periodes[+choix] ? +choix : (defaut >= 0 ? defaut : periodes.length - 1);
+    const p = periodes[i];
+    const sel = el("select", { id: "per", "aria-label": "Période" }, periodes.map((x, k) => el("option", { value: String(k), text: x.periode, selected: k === i })));
+    sel.addEventListener("change", () => { location.hash = "#/pronote?o=notes&p=" + sel.value; });
+    return el("div", { class: "pn-notes" },
+      el("div", { class: "pn-notes-tete" }, sel,
+        p.generale ? el("div", { class: "pn-generale" + couleurNote(p.generale, 20) }, el("span", { text: "Moyenne générale" }), el("strong", { text: p.generale }),
+          p.classe ? el("small", { text: "classe : " + p.classe }) : null) : null),
+      el("div", { class: "pn-matieres" }, p.matieres.map(m => el("article", { class: "pn-matiere" },
+        el("header", {}, el("h3", { text: m.matiere }),
+          m.moyenne ? el("strong", { class: "pn-moy" + couleurNote(m.moyenne, m.sur), text: m.moyenne }) : null),
+        m.classe ? el("p", { class: "vide", text: `Classe : ${m.classe}` + (m.min && m.max ? ` · de ${m.min} à ${m.max}` : "") }) : null,
+        el("ul", { class: "pn-notes-liste" }, m.notes.map(n => el("li", {},
+          el("span", { class: "pn-note" + couleurNote(n.note, n.sur), text: n.note + (n.sur && n.sur !== "20" ? "/" + n.sur : "") }),
+          el("span", { class: "pn-note-info" },
+            el("span", { text: [n.commentaire, n.coef && n.coef !== "1" ? "coef " + n.coef : "", n.bonus ? "bonus" : "", n.facultatif ? "facultative" : ""].filter(Boolean).join(" · ") || "Note" }),
+            el("small", { text: new Date(n.date + "T12:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) + (n.classe ? " · classe " + n.classe : "") })))))))));
   }
 
   async function pageControles() {
@@ -2112,6 +2254,7 @@
       } catch (e) { msgP.className = "erreur"; msgP.textContent = e.message; }
     });
     vider(form, formP);
+    if (CONFIG.pronote_perso) sectionPronoteCompte().then(z => { if (z && location.hash.startsWith("#/compte")) main.insertBefore(z, formP); }).catch(() => {});
     pronote().then(p => {
       if (!p || !(p.groupes || []).length || !location.hash.startsWith("#/compte")) return;
       const cases = p.groupes.map((g, i) => {
