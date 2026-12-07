@@ -1,10 +1,17 @@
-# Crée la release GitHub quand on pousse un tag vX.Y.Z.
-# Le texte vient de la section correspondante de CHANGELOG.md.
+# Crée la release GitHub d'une version.
+# - Automatique quand on pousse un tag vX.Y.Z.
+# - À la main : onglet Actions › Release › Run workflow, en donnant le tag.
+# Notes : docs/releases/<tag>.md s'il existe, sinon la section du CHANGELOG.
 name: Release
 
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag existant à publier (ex. v1.0.0)"
+        required: true
 
 permissions:
   contents: write
@@ -12,35 +19,45 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Vérifier que la version du code correspond au tag
+      - name: Vérifier que le code du tag est bien à cette version
         run: |
-          v="${GITHUB_REF_NAME#v}"
-          grep -q "^VERSION = \"$v\"" server/app.py || { echo "server/app.py n'est pas en $v"; exit 1; }
-          grep -q "boodle-v$v\"" public/sw.js || { echo "public/sw.js n'est pas en $v"; exit 1; }
-          grep -q "## \[$v\]" CHANGELOG.md || { echo "CHANGELOG.md n'a pas de section [$v]"; exit 1; }
+          git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || { echo "Le tag $TAG n'existe pas"; exit 1; }
+          v="${TAG#v}"
+          git show "$TAG:server/app.py" | grep -q "^VERSION = \"$v\"" || { echo "server/app.py n'est pas en $v"; exit 1; }
+          git show "$TAG:public/sw.js" | grep -q "boodle-v$v\"" || { echo "public/sw.js n'est pas en $v"; exit 1; }
+          git show "$TAG:CHANGELOG.md" | grep -q "## \[$v\]" || { echo "CHANGELOG.md n'a pas de section [$v]"; exit 1; }
 
-      - name: Extraire les notes du CHANGELOG
+      - name: Préparer les notes
         run: |
-          v="${GITHUB_REF_NAME#v}"
-          awk -v v="$v" '
-            $0 ~ "^## \\[" v "\\]" { dans=1; next }
-            dans && /^## \[/ { exit }
-            dans { print }
-          ' CHANGELOG.md > notes.md
-          printf '\n---\n**Installer :** voir [INSTALL.md](https://github.com/%s/blob/%s/INSTALL.md) · **Mettre à jour :** voir [INSTALL.md › Mettre à jour](https://github.com/%s/blob/%s/INSTALL.md#mettre-à-jour)\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" >> notes.md
+          v="${TAG#v}"
+          if [ -f "docs/releases/$TAG.md" ]; then
+            cp "docs/releases/$TAG.md" notes.md
+          else
+            git show "$TAG:CHANGELOG.md" | awk -v v="$v" '
+              $0 ~ "^## \\[" v "\\]" { dans=1; next }
+              dans && /^## \[/ { exit }
+              dans { print }
+            ' > notes.md
+          fi
+          printf '\n---\n📜 [Historique complet](https://github.com/%s/blob/%s/CHANGELOG.md) · 📦 [Installer ou mettre à jour](https://github.com/%s/blob/%s/INSTALL.md)\n' \
+            "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_REPOSITORY" "$TAG" >> notes.md
           cat notes.md
 
       - name: Créer la release (ou mettre à jour ses notes)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          titre="Boodle ${GITHUB_REF_NAME#v}"
-          pre=""; case "$GITHUB_REF_NAME" in *-*) pre="--prerelease";; esac
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release edit "$GITHUB_REF_NAME" --title "$titre" --notes-file notes.md
+          titre="Boodle ${TAG#v}"
+          pre=""; case "$TAG" in *-*) pre="--prerelease";; esac
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$titre" --notes-file notes.md
           else
-            gh release create "$GITHUB_REF_NAME" --title "$titre" --notes-file notes.md --verify-tag $pre
+            gh release create "$TAG" --title "$titre" --notes-file notes.md --verify-tag $pre
           fi

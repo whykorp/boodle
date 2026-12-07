@@ -97,9 +97,10 @@ Pour publier une version :
 
 1. Mettre `VERSION` à jour dans `server/app.py` et dans `public/sw.js` (`boodle-vX.Y.Z`).
 2. Ajouter la section `## [X.Y.Z] - AAAA-MM-JJ` en haut de `CHANGELOG.md`.
-3. Commiter, puis `git tag vX.Y.Z && git push origin main vX.Y.Z`.
+3. Facultatif : écrire des notes plus jolies dans `docs/releases/vX.Y.Z.md` (sinon la section du CHANGELOG est reprise).
+4. Commiter, puis `git tag vX.Y.Z && git push origin main vX.Y.Z`.
 
-Le workflow [`release.yml`](.github/workflows/release.yml) vérifie que le code et le CHANGELOG sont bien à cette version, puis crée la release GitHub avec les notes du CHANGELOG. Un tag comme `v1.1.0-beta.1` donne une pré-version.
+Le workflow [`release.yml`](.github/workflows/release.yml) vérifie que le code et le CHANGELOG sont bien à cette version, puis crée la release GitHub avec les notes du CHANGELOG. Un tag comme `v1.1.0-beta.1` donne une pré-version. Pour (re)publier un tag existant : onglet **Actions › Release › Run workflow**.
 
 ## Licence
 

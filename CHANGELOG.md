@@ -9,7 +9,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 - Fiches d'exemple en plus : fiche + carte mentale de maths, flashcards d'anglais.
 
 ### Outillage
-- Workflow GitHub `release.yml` : un tag `vX.Y.Z` crée la release avec les notes du CHANGELOG.
+- Workflow GitHub `release.yml` : un tag `vX.Y.Z` crée la release (notes depuis `docs/releases/` ou le CHANGELOG) ; lançable à la main pour un tag existant.
 
 ## [1.0.0] - 2026-12-07
 
