@@ -1683,7 +1683,8 @@
     return el("section", { class: "pn-zone" },
       el("div", { class: "ctrls-tete" }, el("h2", { text: "🗓️ " + (jour ? nomJour(jour) : "Agenda") }), el("a", { class: "voir-tout", href: perso ? "#/pronote" : "#/agenda", text: perso ? "Mon Pronote →" : "Agenda complet →" })),
       el("div", { class: "pn-grille" },
-        jour ? el("ul", { class: "pn-cours" }, parJour[jour].map(ligneCours)) : el("p", { class: "vide", text: "Pas de cours prévu." }),
+        el("div", { class: "pn-devoirs" }, el("h3", { text: "🕐 Cours" }),
+          jour ? el("ul", { class: "pn-cours" }, parJour[jour].map(ligneCours)) : el("p", { class: "vide", text: "Pas de cours prévu." })),
         el("div", { class: "pn-devoirs" }, el("h3", { text: "📚 À faire" }),
           aFaire.length ? el("ul", {}, aFaire.map(d => carteDevoir(d, true))) : el("p", { class: "vide", text: "Rien de noté pour les prochains jours 🎉" }))),
       p.erreurs ? infoMaj(p) : null, (p.groupes || []).length && !(p.mes_groupes || []).length ? aideGroupes(p) : null);
