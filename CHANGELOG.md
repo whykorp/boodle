@@ -2,10 +2,13 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [1.2.1] - 2026-12-08
 
 ### Ajouté
 - Admin › Fiches : tri par date d'ajout (les plus récentes d'abord, par défaut), par dernière modification ou par matière ; le choix est mémorisé. La date d'ajout vient de l'historique git du dépôt des fiches.
+
+### Corrigé
+- Accueil : les colonnes « Cours » et « À faire » du bloc agenda commencent à la même hauteur.
 
 ## [1.2.0] - 2026-12-07
 
@@ -44,6 +47,7 @@ Première version publique, issue du site de révision d'une classe de BTS SIO.
 - Panel admin : comptes, éditeur de fiches (formulaire ou JSON) qui publie dans git, images et PDF, statistiques anonymes, modération, journal, nom du site réglable.
 - PWA installable, thème clair/sombre, impression, sauvegarde nocturne de la base.
 
+[1.2.1]: https://github.com/whykorp/boodle/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/whykorp/boodle/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/whykorp/boodle/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/whykorp/boodle/releases/tag/v1.0.0
