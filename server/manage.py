@@ -72,7 +72,9 @@ def main():
                           (app.hash_password(demander_mdp()), args.username)).rowcount
             c.execute("DELETE FROM sessions WHERE user_id IN "
                       "(SELECT id FROM users WHERE username = ?)", (args.username,))
-            print("Mot de passe changé, sessions fermées." if n else "Compte inconnu.")
+            c.execute("DELETE FROM pronote_perso WHERE user_id IN "
+                      "(SELECT id FROM users WHERE username = ?)", (args.username,))
+            print("Mot de passe changé, sessions fermées (Pronote personnel à reconnecter)." if n else "Compte inconnu.")
         elif args.cmd in ("desactiver", "activer"):
             n = c.execute("UPDATE users SET actif = ? WHERE username = ?",
                           (1 if args.cmd == "activer" else 0, args.username)).rowcount

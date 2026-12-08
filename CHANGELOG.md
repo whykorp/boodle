@@ -2,6 +2,20 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
 
+## [1.2.0] - 2026-12-07
+
+### Ajouté
+- **Module Pronote (facultatif)** : emploi du temps (salles, cours annulés ou modifiés, contrôles) et devoirs de la classe, dans un bloc « Aujourd'hui » sur l'accueil et une page Agenda. Connexion par jeton « appli mobile » (le mot de passe n'est pas gardé), synchro toutes les 30 minutes par `boodle-pronote.timer`, bibliothèque pronotepy isolée dans `/opt/boodle-pronote`. Jamais de notes ni d'absences.
+- **Plusieurs comptes Pronote** (un par groupe : P1, P2, SISR…) fusionnés ; chaque élève coche ses groupes dans « Mon compte » et ne voit que ses cours et devoirs (« Voir tous les groupes » dans l'Agenda).
+- **Pronote personnel** : chaque élève peut connecter son propre Pronote dans « Mon compte » et retrouver son emploi du temps, ses devoirs et **ses notes** (moyennes, notes par matière, moyennes de classe) dans la page « Mon Pronote ». Le jeton est chiffré (AES-256-GCM) avec une clé tirée de son mot de passe Boodle et gardée seulement dans son navigateur : l'admin ne peut ni le lire ni voir les notes, qui ne sont jamais enregistrées.
+- **Mentions légales et politique de confidentialité** (`#/mentions-legales`, `#/confidentialite`), lisibles sans être connecté et liées en bas de chaque page. Éditeur, contact, hébergeur, droits sur les fiches et durées de conservation se règlent dans Admin › Annonces & contrôles › Site ; le reste décrit ce que fait vraiment l'installation (cookies, données gardées, Pronote).
+- **RGPD dans « Mon compte »** : télécharger toutes ses données (JSON) et supprimer soi-même son compte (mot de passe demandé, refusé pour le dernier admin).
+- `install.sh --pronote`, mode démo (`synchro.py --demo`).
+
+### Modifié
+- Le journal d'administration ne garde plus que les 365 derniers jours.
+- `boodle.service` : `MemoryMax` passe à 400M (les lectures Pronote tournent dans le service).
+
 ## [1.1.0] - 2026-12-07
 
 ### Ajouté
@@ -25,5 +39,6 @@ Première version publique, issue du site de révision d'une classe de BTS SIO.
 - Panel admin : comptes, éditeur de fiches (formulaire ou JSON) qui publie dans git, images et PDF, statistiques anonymes, modération, journal, nom du site réglable.
 - PWA installable, thème clair/sombre, impression, sauvegarde nocturne de la base.
 
+[1.2.0]: https://github.com/whykorp/boodle/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/whykorp/boodle/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/whykorp/boodle/releases/tag/v1.0.0

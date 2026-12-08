@@ -1,0 +1,5 @@
+# Module Pronote (facultatif). Installé dans un environnement à part (/opt/boodle-pronote),
+# pour que Boodle lui-même reste sans dépendance.
+pronotepy==2.15.7
+# chiffrement du jeton personnel (déjà requis par pronotepy)
+pycryptodome>=3.9.4

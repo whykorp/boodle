@@ -1,0 +1,26 @@
+[Unit]
+Description=Boodle - synchro Pronote (emploi du temps et devoirs)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=boodle
+Group=boodle
+Environment=BOODLE_DATA_DIR=/var/lib/boodle
+Environment=HOME=/var/lib/boodle
+Environment=PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/srv/boodle/pronote
+ExecStart=/opt/boodle-pronote/bin/python /srv/boodle/pronote/synchro.py
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/boodle
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=200M
+TimeoutStartSec=120
