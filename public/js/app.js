@@ -2445,7 +2445,7 @@
     titrer("Admin");
     if (onglet === "demandes") return adminDemandes(params);
     if (onglet === "commentaires") return adminCommentaires();
-    if (onglet === "fiches") return adminFiches();
+    if (onglet === "fiches") return adminFiches(params);
     if (onglet === "journal") return adminJournal();
     if (onglet === "stats") return adminStats();
     if (onglet === "reglages") return adminReglages(params);
@@ -2512,18 +2512,30 @@
       el("ul", { class: "comptes" }, lignes), form, formImp);
   }
 
-  async function adminFiches() {
+  const TRIS_FICHES = {
+    ajout: ["Les plus récentes d'abord", (a, b) => (b.ajout || 0) - (a.ajout || 0) || b.maj.localeCompare(a.maj)],
+    maj: ["Dernière modification", (a, b) => b.maj.localeCompare(a.maj) || (b.ajout || 0) - (a.ajout || 0)],
+    matiere: ["Matière puis titre", (a, b) => (a.matiere + a.titre).localeCompare(b.matiere + b.titre, "fr", { numeric: true })],
+  };
+  async function adminFiches(params) {
     cacheFiches = null;
     const liste = await fiches();
     const { erreurs } = await api("erreurs");
+    const tri = TRIS_FICHES[params && params.get("tri")] ? params.get("tri") : (local.lire("tri-fiches-admin", "ajout") in TRIS_FICHES ? local.lire("tri-fiches-admin", "ajout") : "ajout");
+    const choix = el("select", { id: "tri-fiches", "aria-label": "Trier les fiches" },
+      Object.entries(TRIS_FICHES).map(([k, [nom]]) => el("option", { value: k, text: nom, selected: k === tri })));
+    choix.addEventListener("change", () => { local.ecrire("tri-fiches-admin", choix.value); location.hash = "#/admin/fiches?tri=" + choix.value; });
+    const quand = ts => ts ? new Date(ts * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" }) : "";
     vider(el("h1", { text: "Administration" }), onglets("fiches"),
-      el("div", { class: "outils" }, el("a", { class: "btn", href: "#/admin/fiche", text: "+ Nouvelle fiche" })),
+      el("div", { class: "outils" }, el("a", { class: "btn", href: "#/admin/fiche", text: "+ Nouvelle fiche" }),
+        el("label", { class: "tri", for: "tri-fiches" }, "Trier : ", choix)),
       erreurs.length ? el("aside", { class: "encadre attention" }, el("strong", { text: `${erreurs.length} fiche(s) invalide(s), non affichée(s)` }),
         el("ul", {}, erreurs.map(e => el("li", { text: e })))) : null,
-      el("ul", { class: "resultats" }, liste.sort((a, b) => (a.matiere + a.titre).localeCompare(b.matiere + b.titre, "fr", { numeric: true })).map(f =>
+      el("ul", { class: "resultats" }, [...liste].sort(TRIS_FICHES[tri][1]).map(f =>
         el("li", {}, el("a", { href: "#/admin/fiche/" + encodeURIComponent(f.id) },
           el("strong", { text: f.titre }), el("span", { class: "badge genre", text: NOMS_GENRE[f.genre || "fiche"] }),
-          el("div", { class: "extrait", text: [f.matiere, f.prof, f.chapitre, f.id].filter(Boolean).join(" · ") }))))));
+          el("div", { class: "extrait", text: [f.matiere, f.prof, f.chapitre, f.id].filter(Boolean).join(" · ") }),
+          el("div", { class: "extrait vide", text: (f.ajout ? "Ajoutée le " + quand(f.ajout) : "") + (f.maj ? " · modifiée le " + dateFr(f.maj) : "") }))))));
   }
 
   async function adminJournal() {

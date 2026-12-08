@@ -2,6 +2,11 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+### Ajouté
+- Admin › Fiches : tri par date d'ajout (les plus récentes d'abord, par défaut), par dernière modification ou par matière ; le choix est mémorisé. La date d'ajout vient de l'historique git du dépôt des fiches.
+
 ## [1.2.0] - 2026-12-07
 
 ### Ajouté

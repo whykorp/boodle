@@ -450,15 +450,35 @@ class Catalogue:
                     "blocs": [(i, textes_bloc(b), normaliser(textes_bloc(b)))
                               for i, b in enumerate(f["blocs"])],
                 }
+            ajouts = self._dates_ajout()
+            for fid, d in dossiers.items():
+                cle = str((d / "fiche.json").relative_to(self.racine))
+                fiches[fid]["ajout"] = ajouts.get(cle) or int((d / "fiche.json").stat().st_mtime)
             self.fiches, self.dossiers, self.index = fiches, dossiers, index
             self.erreurs, self.signature = erreurs, sig
             for e in erreurs:
                 log.warning("fiche ignorée : %s", e)
             log.info("%d fiche(s) chargée(s)", len(fiches))
 
+    def _dates_ajout(self):
+        """Date du commit qui a ajouté chaque fiche.json (le dossier des fiches est un dépôt git)."""
+        try:
+            r = subprocess.run([GIT, "-C", str(self.racine), "log", "--diff-filter=A", "--format=@%ct",
+                                "--name-only", "--relative", "--", "fiches"],
+                               capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            return {}
+        dates, ts = {}, 0
+        for ligne in r.stdout.splitlines():
+            if ligne.startswith("@"):
+                ts = int(ligne[1:] or 0)
+            elif ligne.endswith("fiche.json") and ligne not in dates:  # du plus récent au plus ancien : on garde le dernier ajout
+                dates[ligne] = ts
+        return dates
+
     def liste(self):
         self.rafraichir()
-        champs = ("id", "titre", "matiere", "prof", "chapitre", "bloc", "tags", "maj", "genre")
+        champs = ("id", "titre", "matiere", "prof", "chapitre", "bloc", "tags", "maj", "genre", "ajout")
         return [{k: f[k] for k in champs} for f in self.fiches.values()]
 
     def get(self, fid):

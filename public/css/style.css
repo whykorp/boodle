@@ -612,3 +612,5 @@ section.installation .btn { width: auto; }
 .legal .chapo { font-size: 1.05rem; }
 .petit-texte { font-size: .85rem; margin-top: .8rem; }
 .adm-form textarea { width: 100%; }
+.outils .tri { display: inline-flex; align-items: center; gap: .4rem; margin-left: auto; font-size: .9rem; color: var(--muted); }
+.outils .tri select { width: auto; }
