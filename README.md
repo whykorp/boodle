@@ -37,6 +37,7 @@ Pense à un « Moodle » fait par et pour les élèves. Une personne installe Bo
 - **Panel admin** : comptes (un par un ou en collant une liste), éditeur de fiches en formulaire (ou en JSON) qui publie dans le dépôt git, statistiques anonymes, modération.
 - **Appli installable** (PWA), thème clair/sombre automatique, imprimable, accessible au clavier.
 - **Respect de la vie privée** : comptes nominatifs pour savoir qui peut entrer, mais aucune statistique nominative, aucun service externe. La progression de chacun reste sur son appareil.
+- **Prêt pour le RGPD** : pages Mentions légales et Politique de confidentialité lisibles sans compte (réglables dans l'admin), export de ses données en JSON et suppression de son compte en un clic, journal d'administration purgé au bout d'un an.
 
 ## Captures
 

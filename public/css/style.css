@@ -602,3 +602,13 @@ section.installation .btn { width: auto; }
 .n-bien { color: var(--astuce); } .n-moyen { color: var(--info); } .n-faible { color: var(--attention); }
 .pn-note.n-bien, .pn-generale.n-bien strong { border-color: color-mix(in srgb, var(--astuce) 40%, transparent); }
 .pn-note.n-faible { border-color: color-mix(in srgb, var(--attention) 40%, transparent); }
+
+/* ===== Mentions légales / confidentialité ===== */
+.legal { max-width: 46rem; margin: 0 auto; line-height: 1.6; }
+.legal-bloc { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: .4rem 1.1rem .6rem; margin: 0 0 1rem; }
+.legal-bloc h2 { font-size: 1.1rem; margin: .7rem 0 .3rem; }
+.legal-bloc ul { padding-left: 1.2rem; }
+.legal-bloc li { margin: .35rem 0; }
+.legal .chapo { font-size: 1.05rem; }
+.petit-texte { font-size: .85rem; margin-top: .8rem; }
+.adm-form textarea { width: 100%; }

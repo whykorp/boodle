@@ -109,7 +109,7 @@ sudo -u boodle python3 /srv/boodle/server/manage.py ajouter alex "Alex Martin" -
 ```
 Le mot de passe est demandé (12 caractères minimum). Les autres comptes se créent ensuite dans **Admin › Comptes**, un par un ou en collant une liste.
 
-Puis va dans **Admin › Annonces & contrôles › ⚙️ Site** pour nommer ton site.
+Puis va dans **Admin › Annonces & contrôles › ⚙️ Site** pour nommer ton site et remplir les **mentions légales** (éditeur, contact, hébergeur). En France, un site public doit les afficher, et la politique de confidentialité doit donner un contact pour les demandes RGPD. Le reste de ces deux pages est déjà rédigé d'après ce que fait Boodle.
 
 ## Mettre à jour
 ```bash

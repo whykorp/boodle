@@ -534,9 +534,14 @@ class ErreurAdmin(ValueError):
     pass
 
 
+JOURNAL_JOURS = 365  # durée de conservation du journal d'administration (RGPD : durée limitée)
+
+
 def journaliser(c, auteur, action, cible):
+    maintenant = int(time.time())
     c.execute("INSERT INTO journal (ts, auteur, action, cible) VALUES (?, ?, ?, ?)",
-              (int(time.time()), auteur, action, cible))
+              (maintenant, auteur, action, cible))
+    c.execute("DELETE FROM journal WHERE ts < ?", (maintenant - JOURNAL_JOURS * 86400,))
 
 
 def verifier_mdp(pw):
@@ -1021,6 +1026,89 @@ def config_ecrire(admin, data):
     with db() as c:
         _config_sauver(c, propre)
         journaliser(c, admin["username"], "réglages", "nom du site : " + propre["nom"])
+    return {"ok": True}
+
+
+# ---------- mentions légales, confidentialité, licence
+LEGAL_CHAMPS = {  # clé: (longueur max, valeur par défaut)
+    "editeur": (200, ""),
+    "contact": (200, ""),
+    "hebergeur": (200, ""),
+    "hebergeur_adresse": (300, ""),
+    "hebergeur_contact": (200, ""),
+    "licence_fiches": (2000, "Les fiches sont réservées aux membres de ce site. Elles s'appuient sur les cours des enseignants, "
+                              "qui restent propriétaires de leurs supports : pas de copie ni de diffusion en dehors du site sans leur accord."),
+    "journaux_serveur": (500, ""),
+    "sauvegardes": (500, ""),
+    "complement_mentions": (4000, ""),
+    "complement_confidentialite": (4000, ""),
+}
+
+
+def legal_lire():
+    with db() as c:
+        r = c.execute("SELECT valeur FROM reglages WHERE cle = 'legal'").fetchone()
+    try:
+        d = json.loads(r["valeur"]) if r else {}
+    except ValueError:
+        d = {}
+    res = {k: d.get(k, defaut) if isinstance(d.get(k, defaut), str) else defaut for k, (_, defaut) in LEGAL_CHAMPS.items()}
+    res["maj"] = d.get("maj", "") if isinstance(d.get("maj"), str) else ""
+    # faits techniques, pour que la politique de confidentialité décrive ce que fait vraiment cette installation
+    res["faits"] = {"session_jours": SESSION_DAYS, "journal_jours": JOURNAL_JOURS, "cookie_session": COOKIE_NAME, "cookie_cle": COOKIE_CLE,
+                    "pronote_perso": pronote_perso_dispo(), "pronote_classe": PRONOTE_FICHIER.exists(),
+                    "version": VERSION}
+    return res
+
+
+def legal_ecrire(admin, data):
+    if not isinstance(data, dict):
+        raise ErreurAdmin("données invalides")
+    propre = {k: _txt_regl(data.get(k), n, k.replace("_", " ").capitalize()) for k, (n, _) in LEGAL_CHAMPS.items()}
+    propre["maj"] = time.strftime("%Y-%m-%d")
+    with db() as c:
+        c.execute("INSERT INTO reglages (cle, valeur) VALUES ('legal', ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur",
+                  (json.dumps(propre, ensure_ascii=False),))
+        journaliser(c, admin["username"], "réglages", "mentions légales / confidentialité")
+    return {"ok": True}
+
+
+def moi_export(user):
+    """Toutes les données liées au compte (droit d'accès et à la portabilité, RGPD art. 15 et 20)."""
+    uid = user["id"]
+    with db() as c:
+        u = dict(c.execute("SELECT username, nom, role, actif, cree_le, derniere_connexion, pseudo, classement, groupes "
+                           "FROM users WHERE id = ?", (uid,)).fetchone())
+        lignes = lambda q: [dict(r) for r in c.execute(q, (uid,))]
+        res = {
+            "exporte_le": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "site": config_site()["nom"],
+            "compte": u,
+            "sessions_ouvertes": c.execute("SELECT COUNT(*) FROM sessions WHERE user_id = ?", (uid,)).fetchone()[0],
+            "demandes": lignes("SELECT ts, type, matiere, fiche_id, titre, texte, statut, reponse, maj FROM demandes WHERE user_id = ?"),
+            "commentaires": lignes("SELECT ts, fiche_id, texte FROM commentaires WHERE user_id = ?"),
+            "reactions": lignes("SELECT fiche_id, type FROM reactions WHERE user_id = ?"),
+            "defis": lignes("SELECT semaine, score, total, duree, reponses, ts FROM defis WHERE user_id = ?"),
+            "pronote": [{"nom": r["nom"], "connecte_le": r["cree_le"], "jeton": "chiffré, illisible sans ton mot de passe"}
+                        for r in c.execute("SELECT nom, cree_le FROM pronote_perso WHERE user_id = ?", (uid,))],
+            "journal_admin": lignes("SELECT ts, action, cible FROM journal WHERE auteur = (SELECT username FROM users WHERE id = ?)"),
+            "note": "Les favoris, scores, révisions et le thème sont gardés dans ton navigateur (stockage local), pas sur le serveur.",
+        }
+    return res
+
+
+def moi_supprimer(user, data):
+    """Suppression du compte par l'élève lui-même (droit à l'effacement, RGPD art. 17)."""
+    with db() as c:
+        row = c.execute("SELECT pw_hash, role FROM users WHERE id = ?", (user["id"],)).fetchone()
+        if not check_password(str(data.get("password", ""))[:256], row["pw_hash"]):
+            raise ErreurAdmin("mot de passe incorrect")
+        if row["role"] == "admin" and c.execute("SELECT COUNT(*) FROM users WHERE role = 'admin' AND actif = 1").fetchone()[0] <= 1:
+            raise ErreurAdmin("tu es le seul admin : nomme un autre admin avant de supprimer ton compte")
+        c.execute("DELETE FROM users WHERE id = ?", (user["id"],))  # sessions, demandes, commentaires, réactions, défis, Pronote : ON DELETE CASCADE
+        c.execute("DELETE FROM journal WHERE auteur = ?", (user["username"],))
+        journaliser(c, "(compte supprimé)", "suppression compte", "par l'utilisateur lui-même")
+    _perso_cache.pop(user["id"], None)
     return {"ok": True}
 
 
@@ -1669,6 +1757,8 @@ class Handler(BaseHTTPRequestHandler):
         chemin = url.path
         if chemin == "/api/sante":
             return self.json(200, {"ok": True, "version": VERSION})
+        if chemin == "/api/legal":
+            return self.json(200, legal_lire())
         if chemin == "/api/config":
             return self.json(200, config_site() | {"pronote_perso": pronote_perso_dispo()}
                              | ({"installation": True} if installation_ouverte() else {}))
@@ -1696,6 +1786,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(200, {"demandes": demandes_liste(user)})
         if chemin == "/api/reglages":
             return self.json(200, reglages_lire())
+        if chemin == "/api/moi/export":
+            return self._send(200, json.dumps(moi_export(user), ensure_ascii=False, indent=2).encode(),
+                              headers={"Content-Disposition": f'attachment; filename="mes-donnees-{user["username"]}.json"'})
         if chemin == "/api/pronote":
             return self.json(200, pronote_lire(user))
         if chemin.startswith("/api/moi/pronote"):
@@ -1811,6 +1904,12 @@ class Handler(BaseHTTPRequestHandler):
                 except ErreurPronote as e:
                     return self.erreur(400, str(e))
                 return self.json(200, res, {"Set-Cookie": self.cookie_header(cle, SESSION_DAYS * 86400, COOKIE_CLE)})
+            if chemin == "/api/moi/supprimer":
+                try:
+                    res = moi_supprimer(user, data)
+                except ErreurAdmin as e:
+                    return self.erreur(400, str(e))
+                return self.json(200, res, {"Set-Cookie": [self.cookie_header("", 0), self.cookie_header("", 0, COOKIE_CLE)]})
             if chemin == "/api/moi/pronote/deconnecter":
                 return self.json(200, pronote_perso_deconnecter(user), {"Set-Cookie": self.cookie_header("", 0, COOKIE_CLE)})
             if chemin == "/api/demandes":
@@ -1836,6 +1935,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.erreur(404, "route inconnue")
             if chemin == "/api/admin/reglages":
                 return self.json(200, reglages_ecrire(user, data))
+            if chemin == "/api/admin/legal":
+                return self.json(200, legal_ecrire(user, data))
             if chemin == "/api/admin/config":
                 return self.json(200, config_ecrire(user, data))
             if chemin == "/api/admin/comptes":
