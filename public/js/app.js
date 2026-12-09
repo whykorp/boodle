@@ -409,11 +409,27 @@
           fs.length > 6 ? el("a", { class: "voir-tout", href: lien({ m: k }), text: `Voir les ${fs.length} →` }) : null), k));
       }
     } else {
-      for (const [chap, fs] of grouper(filtrees, "chapitre")) {
-        sections.push(el("section", { class: "groupe" },
-          el("h3", { text: chap === "Autre" ? "Divers" : chap }),
-          el("ul", { class: "cartes" }, fs.sort(parChapitre).map(carte))));
-      }
+      const parChap = fs => grouper(fs, "chapitre").map(([chap, gs]) => el("section", { class: "groupe" },
+        el("h3", { text: chap === "Autre" ? "Divers" : chap }),
+        el("ul", { class: "cartes" }, gs.sort(parChapitre).map(carte))));
+      if (filtrees.some(f => f.theme)) {
+        // thèmes / catégories : sections repliables, état retenu dans le navigateur
+        const replies = new Set(local.lire("themes-replies", []));
+        const themes = grouper(filtrees, "theme").sort((a, b) => (a[0] === "Autre") - (b[0] === "Autre"));
+        for (const [theme, fs] of themes) {
+          const cle = m + "|" + (p || "") + "|" + theme;
+          const d = el("details", { class: "theme", open: !replies.has(cle) },
+            el("summary", {}, el("span", { class: "theme-nom", text: theme === "Autre" ? "Hors thème" : theme }),
+              el("span", { class: "compte-tab", text: String(fs.length) })),
+            parChap(fs));
+          d.addEventListener("toggle", () => {
+            const r = new Set(local.lire("themes-replies", []));
+            if (d.open) r.delete(cle); else r.add(cle);
+            local.ecrire("themes-replies", [...r]);
+          });
+          sections.push(d);
+        }
+      } else sections.push(...parChap(filtrees));
     }
 
     const nb = g => liste.filter(f => (f.genre || "fiche") === g).length;
@@ -864,7 +880,7 @@
       colorer(el("header", { class: "fiche-entete" },
         el("div", { class: "fil" }, el("a", { href: "#/", text: "Fiches" }), " › ", el("a", { href: lienM, text: f.matiere }),
           f.prof ? [" › ", el("a", { href: lienM + "&p=" + encodeURIComponent(f.prof), text: f.prof })] : null,
-          f.chapitre ? " › " + f.chapitre : null),
+          f.theme ? " › " + f.theme : null, f.chapitre ? " › " + f.chapitre : null),
         el("span", { class: "genre-etiquette", text: ICONES_GENRE[g] + " " + NOMS_GENRE[g] }),
         el("h1", { text: f.titre }),
         el("div", { class: "meta" }, `Mise à jour le ${dateFr(f.maj)}`, f.auteur ? ` · par ${f.auteur}` : "",
@@ -2226,6 +2242,7 @@
       champ("Type", f.genre || "fiche", v => { f.genre = v; change(); }, { choix: Object.entries(NOMS_GENRE) }),
       champ("Matière", f.matiere, v => { f.matiere = v; change(); }),
       champ("Prof", f.prof, v => { f.prof = v; change(); }),
+      champ("Thème ou catégorie (facultatif)", f.theme || "", v => { f.theme = v; change(); }, { aide: "regroupe plusieurs chapitres, ex. « Thème 1 - L'entreprise »" }),
       champ("Chapitre", f.chapitre, v => { f.chapitre = v; change(); }),
       champ(CONFIG.groupe, f.bloc, v => { f.bloc = v; change(); }),
       champ("Étiquettes (séparées par des virgules)", (f.tags || []).join(", "), v => { f.tags = v.split(",").map(x => x.trim()).filter(Boolean); change(); }, { large: true }),

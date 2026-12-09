@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 
 
 def env(nom, defaut=None):
@@ -356,6 +356,7 @@ def valider_fiche(data, dossier):
          "titre": _s(data.get("titre"), "titre", 200),
          "matiere": _s(data.get("matiere"), "matiere", 80),
          "prof": _s(data.get("prof", ""), "prof", 80, vide=True),
+         "theme": _s(data.get("theme", ""), "theme", 120, vide=True),
          "chapitre": _s(data.get("chapitre", ""), "chapitre", 200, vide=True),
          "bloc": _s(data.get("bloc", ""), "bloc", 80, vide=True),
          "tags": _liste_s(data.get("tags", []), "tags", 40),
@@ -443,7 +444,7 @@ class Catalogue:
                 dossiers[f["id"]] = p.parent
                 index[f["id"]] = {
                     "titre": normaliser(f["titre"]),
-                    "meta": normaliser(" ".join([f["matiere"], f["prof"], f["chapitre"],
+                    "meta": normaliser(" ".join([f["matiere"], f["prof"], f["theme"], f["chapitre"],
                                                  f["bloc"]] + f["tags"])),
                     "defs": [(i, normaliser(b["terme"])) for i, b in enumerate(f["blocs"])
                              if b["type"] == "definition"],
@@ -478,7 +479,7 @@ class Catalogue:
 
     def liste(self):
         self.rafraichir()
-        champs = ("id", "titre", "matiere", "prof", "chapitre", "bloc", "tags", "maj", "genre", "ajout")
+        champs = ("id", "titre", "matiere", "prof", "theme", "chapitre", "bloc", "tags", "maj", "genre", "ajout")
         return [{k: f[k] for k in champs} for f in self.fiches.values()]
 
     def get(self, fid):
