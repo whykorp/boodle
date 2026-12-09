@@ -12,6 +12,7 @@ Une fiche = un dossier `fiches/<matiere>/<id>/` avec `fiche.json` et ses images 
   "genre": "fiche",                        // fiche | quiz | flashcards | carte-mentale (filtre sur l'accueil)
   "matiere": "Réseau",                     // une matière = un onglet sur l'accueil
   "prof": "Dupont",                        // "" si pas de prof
+  "theme": "Thème 2 - Les protocoles",     // facultatif : regroupe des chapitres (section repliable)
   "chapitre": "4 - Protocole ARP",
   "bloc": "Bloc 1",                        // regroupement de matières, "" si aucun (vue « Voir par … »)
   "tags": ["réseau"],
@@ -21,6 +22,9 @@ Une fiche = un dossier `fiches/<matiere>/<id>/` avec `fiche.json` et ses images 
   "blocs": [ ... ]
 }
 ```
+
+## Thèmes et catégories (facultatif)
+Quand une matière range ses chapitres dans des thèmes, des parties ou des catégories (ex. CEJM : « Thème 1 - … » qui contient plusieurs chapitres), mets le même `theme` sur toutes les fiches de ces chapitres, y compris leurs quiz, flashcards et cartes mentales. Dans la page de la matière, chaque thème devient une section repliable, avec ses chapitres dedans. Écris le thème exactement pareil partout (même orthographe, même tiret), sinon il apparaît deux fois. Numérote-le (`Thème 1 - …`, `Partie 2 - …`) pour qu'il soit trié dans le bon ordre. Sans `theme`, rien ne change.
 
 ## Types de blocs
 | type | champs |
@@ -46,7 +50,7 @@ Une fiche = un dossier `fiches/<matiere>/<id>/` avec `fiche.json` et ses images 
 
 ## Genres
 - Une **fiche de révision** classique : `"genre": "fiche"`, avec si possible un bloc `quiz` à la fin.
-- Un **quiz**, des **flashcards** ou une **carte mentale** publiés à part : une fiche dédiée avec le `genre` correspondant (`quiz`, `flashcards`, `carte-mentale`) et un `id` qui finit par `-quiz`, `-flashcards` ou `-carte` (ex. `reseau-dupont-arp-quiz`). Même `matiere`/`prof`/`chapitre` que la fiche du chapitre.
+- Un **quiz**, des **flashcards** ou une **carte mentale** publiés à part : une fiche dédiée avec le `genre` correspondant (`quiz`, `flashcards`, `carte-mentale`) et un `id` qui finit par `-quiz`, `-flashcards` ou `-carte` (ex. `reseau-dupont-arp-quiz`). Même `matiere`/`prof`/`theme`/`chapitre` que la fiche du chapitre.
 - Exemple de carte mentale :
 ```json
 {"type": "carte_mentale", "titre": "ARP", "racine": {"texte": "ARP", "enfants": [

@@ -614,3 +614,16 @@ section.installation .btn { width: auto; }
 .adm-form textarea { width: 100%; }
 .outils .tri { display: inline-flex; align-items: center; gap: .4rem; margin-left: auto; font-size: .9rem; color: var(--muted); }
 .outils .tri select { width: auto; }
+
+/* ===== Thèmes / catégories repliables (vue d'une matière) ===== */
+.theme { border: 1px solid var(--border); border-radius: 14px; background: color-mix(in srgb, var(--surface) 55%, transparent); margin: 0 0 1rem; padding: 0 1rem; }
+.theme > summary { display: flex; align-items: center; gap: .6rem; cursor: pointer; padding: .85rem 0; font-weight: 700; font-size: 1.1rem; list-style: none; }
+.theme > summary::-webkit-details-marker { display: none; }
+.theme > summary::before { content: "▸"; color: var(--muted); transition: transform .15s; }
+.theme[open] > summary::before { transform: rotate(90deg); }
+.theme > summary:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; border-radius: 8px; }
+.theme[open] { padding-bottom: .4rem; }
+.theme .groupe { margin-bottom: 1rem; }
+.theme .groupe h3 { margin-top: .2rem; }
+@media (prefers-reduced-motion: reduce) { .theme > summary::before { transition: none; } }
+@media print { .theme > summary::before { content: none; } }

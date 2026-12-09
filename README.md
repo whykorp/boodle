@@ -7,7 +7,7 @@
 **Le site de révision que ta classe héberge elle-même.**
 Fiches, quiz, flashcards et cartes mentales, au même endroit. Libre, gratuit, sans pub et sans traceur.
 
-[![Version](https://img.shields.io/badge/version-1.2.1-1f5fbf)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.3.0-1f5fbf)](CHANGELOG.md)
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 [![Python ≥ 3.11](https://img.shields.io/badge/python-%E2%89%A5%203.11-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Dépendances : 0](https://img.shields.io/badge/d%C3%A9pendances-0-brightgreen)](server/app.py)

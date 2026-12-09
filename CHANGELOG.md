@@ -2,6 +2,11 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
 
+## [1.3.0] - 2026-12-09
+
+### Ajouté
+- **Thèmes et catégories** : champ facultatif `theme` dans les fiches pour regrouper des chapitres (ex. « Thème 1 - … »). Dans la page d'une matière, chaque thème est une section repliable (état retenu dans le navigateur), les fiches sans thème vont dans « Hors thème ». Le thème apparaît dans le fil d'Ariane, la recherche et l'éditeur de fiches. Documenté dans `MODELE.md`.
+
 ## [1.2.1] - 2026-12-08
 
 ### Ajouté
@@ -47,6 +52,7 @@ Première version publique, issue du site de révision d'une classe de BTS SIO.
 - Panel admin : comptes, éditeur de fiches (formulaire ou JSON) qui publie dans git, images et PDF, statistiques anonymes, modération, journal, nom du site réglable.
 - PWA installable, thème clair/sombre, impression, sauvegarde nocturne de la base.
 
+[1.3.0]: https://github.com/whykorp/boodle/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/whykorp/boodle/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/whykorp/boodle/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/whykorp/boodle/compare/v1.0.0...v1.1.0
