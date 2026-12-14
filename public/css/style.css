@@ -683,7 +683,20 @@ section.installation .btn { width: auto; }
 }
 .search.grande input:focus { border-color: #fff; box-shadow: 0 0 0 4px rgba(255, 255, 255, .35), 0 10px 30px rgba(0, 0, 0, .22); }
 .search.grande .ac { color: var(--text); text-align: left; box-shadow: 0 16px 40px rgba(0, 0, 0, .28); }
-.hero-astuce { font-size: .85rem; opacity: .85; margin: .7rem 0 1.3rem !important; }
+.hero-recherche .stats { margin-bottom: 1.5rem; }
+.hero-astuce { font-size: .85rem; opacity: .85; margin: .7rem 0 0 !important; }
+/* barre « décollée » + page floutée quand on clique dedans */
+.voile-recherche {
+  position: fixed; inset: 0; z-index: 30; opacity: 0; pointer-events: none;
+  background: color-mix(in srgb, var(--bg) 40%, transparent);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  transition: opacity .2s ease;
+}
+.recherche-active .voile-recherche { opacity: 1; pointer-events: auto; }
+.hero-search { transition: transform .2s ease; }
+.recherche-active .hero-search { z-index: 31; transform: translateY(-6px) scale(1.03); }
+.recherche-active .search.grande input { box-shadow: 0 0 0 4px rgba(255, 255, 255, .35), 0 22px 50px rgba(0, 0, 0, .35); }
+@media (prefers-reduced-motion: reduce) { .voile-recherche, .hero-search { transition: none; } .recherche-active .hero-search { transform: none; } }
 .hero-astuce kbd { font: inherit; font-size: .8rem; padding: .05rem .4rem; border-radius: 5px; border: 1px solid rgba(255, 255, 255, .5); background: rgba(255, 255, 255, .14); }
 .hero-recherche .hero-actions, .hero-recherche .stats { justify-content: center; }
 @media (max-width: 640px) {

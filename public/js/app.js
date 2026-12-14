@@ -444,9 +444,6 @@
     const hero = el("section", { class: "hero hero-recherche" },
       el("h1", {}, "Salut ", el("span", { class: "accent", text: moi.nom.split(" ")[0] }), " 👋"),
       el("p", { text: "Qu'est-ce que tu veux réviser ?" }),
-      fenteRecherche,
-      el("p", { class: "hero-astuce" }, "Définitions et fiches s'affichent pendant que tu tapes · raccourci ",
-        el("kbd", { text: "/" }), " ou ", el("kbd", { text: "Ctrl" }), "+", el("kbd", { text: "K" })),
       el("div", { class: "hero-actions" },
         (() => {
           const a = el("a", { class: "hero-btn", href: "#/revision", text: "🔁 Révision du jour" });
@@ -461,7 +458,10 @@
         el("a", { class: "hero-btn discret", href: "#/proposer", text: "✚ Proposer" }),
         el("a", { class: "hero-btn discret", href: "#/demandes", text: "Mes demandes" })),
       el("div", { class: "stats" }, Object.keys(NOMS_GENRE).filter(nb).map(g =>
-        el("a", { class: "stat", href: lien({ genre: g, m: "", p: "" }) }, el("strong", { text: String(nb(g)) }), " ", ICONES_GENRE[g] + " " + NOMS_GENRE[g]))));
+        el("a", { class: "stat", href: lien({ genre: g, m: "", p: "" }) }, el("strong", { text: String(nb(g)) }), " ", ICONES_GENRE[g] + " " + NOMS_GENRE[g]))),
+      fenteRecherche,
+      el("p", { class: "hero-astuce" }, "Définitions et fiches s'affichent pendant que tu tapes · raccourci ",
+        el("kbd", { text: "/" }), " ou ", el("kbd", { text: "Ctrl" }), "+", el("kbd", { text: "K" })));
 
     const bascule = el("a", { class: "lien-vue", href: "#/?" + (vue === "bloc" ? "" : "vue=bloc"), text: vue === "bloc" ? "Voir par matière" : "Voir par " + CONFIG.groupe.toLowerCase() });
     const raccourcis = m && vue === "prof" ? el("div", { class: "raccourcis" },
@@ -598,6 +598,24 @@
     });
     return { fermer };
   })();
+
+  // Accueil : au clic, la grande barre se « décolle » et le reste de la page est flouté.
+  const voile = el("div", { class: "voile-recherche", "aria-hidden": "true" });
+  document.body.append(voile);
+  voile.addEventListener("mousedown", ev => { ev.preventDefault(); champQ.blur(); });
+  const finFocus = () => document.body.classList.remove("recherche-active");
+  champQ.addEventListener("focus", () => {
+    if (!formQ.classList.contains("grande")) return;
+    document.body.classList.add("recherche-active");
+    // laisse de la place sous la barre pour les suggestions
+    const r = formQ.getBoundingClientRect();
+    if (r.top > innerHeight * 0.35 || r.top < 70) {
+      const reduit = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      scrollBy({ top: r.top - Math.min(140, innerHeight * 0.18), behavior: reduit ? "auto" : "smooth" });
+    }
+  });
+  champQ.addEventListener("blur", finFocus);
+  window.addEventListener("hashchange", finFocus);
 
   formQ.addEventListener("submit", ev => {
     ev.preventDefault();
