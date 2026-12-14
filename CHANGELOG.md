@@ -2,6 +2,14 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié] - v2 (branche `beta`)
+
+### Ajouté
+- **Auto-complétion de la recherche** : pendant la frappe, une liste propose les **définitions** (terme + début du texte) et les **fiches** correspondantes, plus « Chercher dans tous les cours ». Navigation au clavier (↑ ↓ Entrée Échap), raccourcis `/` et Ctrl+K pour aller dans le champ, accessible (combobox ARIA). Nouvelle route `/api/suggestions`.
+
+### Modifié
+- **Page de résultats** en trois sections bien distinctes : 📖 Définitions (cartes mises en avant, texte complet et source), 📚 Fiches, 📝 Passages de cours (extrait surligné, centré sur le mot cherché). Les petits mots (« de », « la »…) sont ignorés et les titres ne sont plus comptés comme passages.
+
 ## [1.3.0] - 2026-12-09
 
 ### Ajouté

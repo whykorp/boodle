@@ -501,44 +501,106 @@ class Catalogue:
         return p, types[ext]
 
     def recherche(self, q):
+        """Résultats séparés : définitions (le terme cherché est défini), fiches (titre / infos), passages de cours."""
         self.rafraichir()
-        mots = [m for m in normaliser(q).split() if len(m) >= 2][:8]
+        mots = [m for m in normaliser(q).split() if len(m) >= 2 and m not in MOTS_VIDES][:8]
+        vide = {"definitions": [], "fiches": [], "passages": [], "resultats": []}
         if not mots:
-            return []
-        res = []
+            return vide
+        qn = " ".join(mots)
+        definitions, fiches, passages = [], [], []
         for fid, ix in self.index.items():
+            f = self.fiches[fid]
+            info = {"id": fid, "titre": f["titre"], "matiere": f["matiere"], "prof": f["prof"],
+                    "theme": f.get("theme", ""), "chapitre": f["chapitre"], "genre": f["genre"]}
             tout = ix["titre"] + " " + ix["meta"] + " " + " ".join(b[2] for b in ix["blocs"])
             if not all(m in tout for m in mots):
                 continue
-            score = 0
-            score += sum(10 for m in mots if m in ix["titre"])
-            score += sum(4 for m in mots if m in ix["meta"])
-            ancre, extrait, defi = None, "", None
+            # 1. définitions dont le TERME correspond
+            defs_ok = set()
             for i, terme in ix["defs"]:
                 if all(m in terme for m in mots):
-                    score += 15
-                    defi = i
-                    break
-            for i, brut, norm in ix["blocs"]:
-                if any(m in norm for m in mots):
-                    score += 1
-                    if ancre is None:
-                        ancre = i
-                        extrait = _extrait(brut, norm, mots)
-            if defi is not None:
-                ancre = defi
-                brut = ix["blocs"][defi][1]
-                extrait = _extrait(brut, ix["blocs"][defi][2], mots)
+                    b = f["blocs"][i]
+                    score = 100 if terme.strip() == qn else 60 if terme.startswith(qn) else 30
+                    definitions.append(info | {"bloc": i, "terme": b["terme"], "texte": b["texte"], "score": score})
+                    defs_ok.add(i)
+            # 2. la fiche elle-même (titre, matière, chapitre, étiquettes)
+            entete = ix["titre"] + " " + ix["meta"]
+            if all(m in entete for m in mots):
+                fiches.append(info | {"score": sum(10 for m in mots if m in ix["titre"]) + 4})
+            # 3. passages de cours : blocs qui contiennent les mots (hors définitions déjà listées)
+            trouves = []
+            for i, brut, nb in ix["blocs"]:
+                if i in defs_ok or not brut or f["blocs"][i]["type"] == "titre":
+                    continue
+                n = sum(1 for m in mots if m in nb)
+                if n:
+                    trouves.append((n == len(mots), n, -i, i, brut, nb))
+            trouves.sort(reverse=True)
+            for complet, n, _, i, brut, nb in trouves[:2]:
+                if not complet and len(mots) > 1 and trouves[0][0]:
+                    continue
+                b = f["blocs"][i]
+                passages.append(info | {"bloc": i, "type": b["type"],
+                                        "terme": b.get("terme", "") if b["type"] == "definition" else "",
+                                        "titre_bloc": b.get("titre", "") if isinstance(b.get("titre"), str) else "",
+                                        "extrait": _extrait(brut, nb, mots),
+                                        "score": (20 if complet else 0) + n + sum(3 for m in mots if m in ix["titre"])})
+        definitions.sort(key=lambda r: (-r["score"], r["terme"].lower()))
+        fiches.sort(key=lambda r: (-r["score"], r["titre"]))
+        passages.sort(key=lambda r: (-r["score"], r["titre"]))
+        # ancien format (une ligne par fiche), gardé pour les clients qui l'utilisent encore
+        vus, resultats = set(), []
+        for r in definitions + fiches + passages:
+            if r["id"] not in vus:
+                vus.add(r["id"])
+                resultats.append({"id": r["id"], "titre": r["titre"], "matiere": r["matiere"], "prof": r["prof"],
+                                  "score": r["score"], "bloc": r.get("bloc"), "definition": "terme" in r and r in definitions,
+                                  "extrait": r.get("extrait") or r.get("texte", "")[:200]})
+        return {"definitions": definitions[:20], "fiches": fiches[:12], "passages": passages[:30], "resultats": resultats[:30]}
+
+    def suggestions(self, q):
+        """Auto-complétion : le dernier mot tapé est un début de mot."""
+        self.rafraichir()
+        mots = re.findall(r"[a-z0-9]+", normaliser(q))[:8]
+        if not mots or (len(mots) == 1 and len(mots[0]) < 2):
+            return {"definitions": [], "fiches": []}
+        avant, debut = mots[:-1], mots[-1]
+        qn = " ".join(mots)
+
+        def correspond(texte):
+            t = re.findall(r"[a-z0-9]+", texte)
+            return all(m in t or any(x.startswith(m) for x in t) for m in avant) and any(x.startswith(debut) for x in t)
+
+        defs, fiches, vus = [], [], set()
+        for fid, ix in self.index.items():
             f = self.fiches[fid]
-            res.append({"id": fid, "titre": f["titre"], "matiere": f["matiere"],
-                        "prof": f["prof"], "score": score, "bloc": ancre,
-                        "definition": defi is not None, "extrait": extrait})
-        res.sort(key=lambda r: (-r["score"], r["titre"]))
-        return res[:30]
+            for i, terme in ix["defs"]:
+                if correspond(terme):
+                    cle = re.sub(r"[^a-z0-9]+", " ", terme).strip()
+                    if cle in vus:
+                        continue
+                    vus.add(cle)
+                    b = f["blocs"][i]
+                    texte = re.sub(r"\s+", " ", b["texte"]).strip()
+                    defs.append({"id": fid, "bloc": i, "terme": b["terme"], "matiere": f["matiere"],
+                                 "texte": texte[:140] + ("…" if len(texte) > 140 else ""),
+                                 "rang": 0 if cle.startswith(qn) else 1})
+            if correspond(ix["titre"] + " " + normaliser(f.get("chapitre", ""))):
+                fiches.append({"id": fid, "titre": f["titre"], "matiere": f["matiere"], "genre": f["genre"],
+                               "rang": 0 if re.sub(r"[^a-z0-9]+", " ", ix["titre"]).strip().startswith(qn) else 1})
+        defs.sort(key=lambda r: (r["rang"], len(r["terme"]), r["terme"].lower()))
+        fiches.sort(key=lambda r: (r["rang"], r["genre"] != "fiche", r["titre"]))
+        return {"definitions": defs[:6], "fiches": fiches[:5]}
+
+
+MOTS_VIDES = {"de", "du", "des", "la", "le", "les", "un", "une", "et", "en", "au", "aux", "par", "pour", "sur",
+              "dans", "avec", "que", "qui", "quoi", "est", "ce", "c'est", "d'un", "d'une", "l'", "d'"}
 
 
 def _extrait(brut, norm, mots):
-    pos = min((norm.find(m) for m in mots if m in norm), default=0)
+    long_ = sorted((m for m in mots if m in norm), key=len, reverse=True)
+    pos = norm.find(long_[0]) if long_ else 0
     if len(brut) != len(norm):
         pos = 0
     debut = max(0, pos - 60)
@@ -1799,7 +1861,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(200, {"fiches": CATALOGUE.liste()})
         if chemin == "/api/recherche":
             q = parse_qs(url.query).get("q", [""])[0][:100]
-            return self.json(200, {"resultats": CATALOGUE.recherche(q)})
+            return self.json(200, CATALOGUE.recherche(q))
+        if chemin == "/api/suggestions":
+            q = parse_qs(url.query).get("q", [""])[0][:100]
+            return self.json(200, CATALOGUE.suggestions(q))
         if chemin == "/api/erreurs" and user["role"] == "admin":
             CATALOGUE.rafraichir()
             return self.json(200, {"erreurs": CATALOGUE.erreurs})

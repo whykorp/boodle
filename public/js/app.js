@@ -476,33 +476,158 @@
     return j ? `${j}/${mo}/${a}` : iso;
   }
 
-  // ---------- recherche
-  let minuteur = null;
-  champQ.addEventListener("input", () => {
-    clearTimeout(minuteur);
-    minuteur = setTimeout(() => {
+  // ---------- recherche : auto-complétion + page de résultats
+  // surligne les mots cherchés (sans accents ni majuscules) dans un texte, en nœuds DOM
+  function surligner(texte, q) {
+    const mots = norm(q).split(" ").filter(m => m.length >= 2);
+    const frag = document.createDocumentFragment();
+    if (!mots.length) { frag.append(texte); return frag; }
+    // on cherche dans une version « aplatie » de même longueur, caractère par caractère
+    const plat = texte.split("").map(c => c.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").charAt(0) || c).join("");
+    const zones = [];
+    for (const m of mots) {
+      let i = plat.indexOf(m);
+      while (i >= 0) { zones.push([i, i + m.length]); i = plat.indexOf(m, i + m.length); }
+    }
+    zones.sort((a, b) => a[0] - b[0]);
+    let pos = 0;
+    for (const [d, f] of zones) {
+      if (d < pos) continue;
+      if (d > pos) frag.append(texte.slice(pos, d));
+      frag.append(el("mark", { text: texte.slice(d, f) }));
+      pos = f;
+    }
+    if (pos < texte.length) frag.append(texte.slice(pos));
+    return frag;
+  }
+  const sansMd = t => (t || "").replace(/\*\*|`/g, "").replace(/(^|\s)\*(\S)/g, "$1$2").replace(/(\S)\*(\s|$)/g, "$1$2");
+
+  const lienBloc = (id, bloc) => `#/fiche/${encodeURIComponent(id)}${bloc !== null && bloc !== undefined ? "?b=" + bloc : ""}`;
+  const allerRecherche = q => { if (q) location.hash = "#/recherche?q=" + encodeURIComponent(q); };
+
+  const ac = (() => {
+    const liste = el("div", { id: "ac-liste", class: "ac", role: "listbox", "aria-label": "Suggestions", hidden: true });
+    formQ.append(liste);
+    champQ.setAttribute("role", "combobox");
+    champQ.setAttribute("aria-autocomplete", "list");
+    champQ.setAttribute("aria-controls", "ac-liste");
+    champQ.setAttribute("aria-expanded", "false");
+    let items = [], actif = -1, minuteur = null, derniere = "", jeton = 0;
+    const fermer = () => { clearTimeout(minuteur); jeton++; liste.hidden = true; champQ.setAttribute("aria-expanded", "false"); champQ.removeAttribute("aria-activedescendant"); actif = -1; };
+    const marquer = i => {
+      items.forEach((it, k) => it.n.setAttribute("aria-selected", String(k === i)));
+      actif = i;
+      if (i >= 0) { champQ.setAttribute("aria-activedescendant", items[i].n.id); items[i].n.scrollIntoView({ block: "nearest" }); }
+      else champQ.removeAttribute("aria-activedescendant");
+    };
+    const choisir = i => {
+      const it = items[i];
+      fermer();
+      if (!it) return;
+      champQ.blur();
+      location.hash = it.href;
+    };
+    function afficher(q, r) {
+      items = [];
+      const option = (href, cls, ...enfants) => {
+        const n = el("a", { id: "ac-" + items.length, class: "ac-item " + cls, role: "option", href, "aria-selected": "false", tabindex: "-1" }, ...enfants);
+        n.addEventListener("mousedown", ev => ev.preventDefault()); // garde le focus dans le champ
+        n.addEventListener("click", ev => { ev.preventDefault(); choisir(items.findIndex(x => x.n === n)); });
+        items.push({ n, href });
+        return n;
+      };
+      const groupes = [];
+      if (r.definitions.length) groupes.push(el("div", { class: "ac-groupe", role: "group", "aria-label": "Définitions" },
+        el("div", { class: "ac-titre", "aria-hidden": "true", text: "📖 Définitions" }),
+        r.definitions.map(d => option(lienBloc(d.id, d.bloc), "ac-def",
+          el("span", { class: "ac-terme" }, surligner(d.terme, q)),
+          el("span", { class: "ac-texte", text: sansMd(d.texte) })))));
+      if (r.fiches.length) groupes.push(el("div", { class: "ac-groupe", role: "group", "aria-label": "Fiches" },
+        el("div", { class: "ac-titre", "aria-hidden": "true", text: "📚 Fiches" }),
+        r.fiches.map(f => option(lienBloc(f.id), "ac-fiche",
+          el("span", { class: "ac-ico", "aria-hidden": "true", text: ICONES_GENRE[f.genre] || "📄" }),
+          el("span", { class: "ac-terme" }, surligner(f.titre, q)),
+          el("span", { class: "ac-matiere", text: f.matiere })))));
+      groupes.push(option("#/recherche?q=" + encodeURIComponent(q), "ac-tout",
+        "🔎 Chercher « ", el("strong", { text: q }), " » dans tous les cours"));
+      liste.replaceChildren(...groupes);
+      liste.hidden = false;
+      champQ.setAttribute("aria-expanded", "true");
+      marquer(-1);
+    }
+    async function chercher() {
       const q = champQ.value.trim();
-      if (q.length >= 2) location.replace("#/recherche?q=" + encodeURIComponent(q));
-    }, 250);
-  });
+      if (q.length < 2) { fermer(); return; }
+      if (q === derniere && !liste.hidden) return;
+      derniere = q;
+      const moi_ = ++jeton;
+      try {
+        const r = await api("suggestions?q=" + encodeURIComponent(q));
+        if (moi_ === jeton && champQ.value.trim() === q && document.activeElement === champQ) afficher(q, r);
+      } catch (_) { /* hors ligne : on garde la recherche classique */ }
+    }
+    champQ.addEventListener("input", () => { clearTimeout(minuteur); minuteur = setTimeout(chercher, 120); });
+    champQ.addEventListener("focus", () => { if (champQ.value.trim().length >= 2) { derniere = ""; chercher(); } });
+    champQ.addEventListener("blur", () => setTimeout(fermer, 120));
+    champQ.addEventListener("keydown", ev => {
+      if (ev.key === "Escape") { if (!liste.hidden) { ev.preventDefault(); fermer(); } else champQ.blur(); return; }
+      if (liste.hidden || !items.length) return;
+      if (ev.key === "ArrowDown") { ev.preventDefault(); marquer(actif + 1 >= items.length ? 0 : actif + 1); }
+      else if (ev.key === "ArrowUp") { ev.preventDefault(); marquer(actif <= 0 ? items.length - 1 : actif - 1); }
+      else if (ev.key === "Enter" && actif >= 0) { ev.preventDefault(); choisir(actif); }
+    });
+    // raccourci « / » ou Ctrl+K pour aller dans la recherche depuis n'importe où
+    document.addEventListener("keydown", ev => {
+      const t = ev.target, saisie = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+      if (formQ.hidden) return;
+      if ((ev.key === "/" && !saisie) || (ev.key.toLowerCase() === "k" && (ev.ctrlKey || ev.metaKey))) {
+        ev.preventDefault(); champQ.focus(); champQ.select();
+      }
+    });
+    return { fermer };
+  })();
+
   formQ.addEventListener("submit", ev => {
     ev.preventDefault();
-    const q = champQ.value.trim();
-    if (q) location.hash = "#/recherche?q=" + encodeURIComponent(q);
+    ac.fermer();
+    allerRecherche(champQ.value.trim());
   });
 
   async function pageRecherche(q) {
     titrer("Recherche");
     if (champQ.value !== q && document.activeElement !== champQ) champQ.value = q;
-    const { resultats } = await api("recherche?q=" + encodeURIComponent(q));
-    const liste = el("ul", { class: "resultats" }, resultats.map(r =>
-      el("li", {}, el("a", { href: `#/fiche/${encodeURIComponent(r.id)}${r.bloc !== null ? "?b=" + r.bloc : ""}` },
-        el("strong", { text: r.titre }),
-        r.definition ? el("span", { class: "badge def", text: "définition" }) : null,
-        el("div", { class: "extrait" }, inline(r.extrait || [r.matiere, r.prof].filter(Boolean).join(" · ")))))));
-    vider(el("h1", { text: `Recherche : « ${q} »` }),
-      el("p", { class: "vide", "aria-live": "polite", text: resultats.length ? `${resultats.length} résultat(s)` : "Aucun résultat." }),
-      liste);
+    const r = await api("recherche?q=" + encodeURIComponent(q));
+    const total = r.definitions.length + r.fiches.length + r.passages.length;
+    const fil = el("p", { class: "vide", "aria-live": "polite" });
+    const sections = [];
+    if (r.definitions.length) sections.push(el("section", { class: "rs rs-defs", "aria-labelledby": "rs-d" },
+      el("h2", { id: "rs-d" }, "📖 Définitions ", el("span", { class: "compte-tab", text: String(r.definitions.length) })),
+      el("ul", { class: "rs-liste" }, r.definitions.map(d => el("li", {},
+        el("a", { class: "rs-def", href: lienBloc(d.id, d.bloc) },
+          el("span", { class: "rs-etiquette", text: "Définition" }),
+          el("strong", { class: "rs-terme" }, surligner(d.terme, q)),
+          el("span", { class: "rs-texte" }, inline(d.texte)),
+          el("span", { class: "rs-source", text: [d.matiere, d.theme, d.chapitre].filter(Boolean).join(" › ") + " · " + d.titre })))))));
+    if (r.fiches.length) sections.push(el("section", { class: "rs rs-fiches", "aria-labelledby": "rs-f" },
+      el("h2", { id: "rs-f" }, "📚 Fiches ", el("span", { class: "compte-tab", text: String(r.fiches.length) })),
+      el("ul", { class: "rs-chips" }, r.fiches.map(f => el("li", {},
+        el("a", { class: "rs-chip", href: lienBloc(f.id) },
+          el("span", { "aria-hidden": "true", text: (ICONES_GENRE[f.genre] || "📄") + " " }),
+          el("span", {}, surligner(f.titre, q)),
+          el("span", { class: "rs-mat", text: f.matiere })))))));
+    if (r.passages.length) sections.push(el("section", { class: "rs rs-passages", "aria-labelledby": "rs-p" },
+      el("h2", { id: "rs-p" }, "📝 Passages de cours ", el("span", { class: "compte-tab", text: String(r.passages.length) })),
+      el("ul", { class: "rs-liste" }, r.passages.map(p => el("li", {},
+        el("a", { class: "rs-passage", href: lienBloc(p.id, p.bloc) },
+          el("span", { class: "rs-source" }, el("strong", { text: p.titre }), " · " + [p.matiere, p.theme, p.chapitre].filter(Boolean).join(" › ")),
+          p.type === "definition" && p.terme ? el("span", { class: "rs-dans", text: "Cité dans la définition de « " + p.terme + " »" })
+            : p.titre_bloc ? el("span", { class: "rs-dans", text: (NOMS_BLOCS[p.type] || "") + " « " + sansMd(p.titre_bloc) + " »" }) : null,
+          el("span", { class: "rs-extrait" }, surligner(sansMd(p.extrait), q))))))));
+    fil.textContent = total ? [
+      r.definitions.length ? `${r.definitions.length} définition(s)` : "",
+      r.fiches.length ? `${r.fiches.length} fiche(s)` : "",
+      r.passages.length ? `${r.passages.length} passage(s) de cours` : ""].filter(Boolean).join(" · ") : "Aucun résultat. Essaie un mot plus court ou sans faute de frappe.";
+    vider(el("h1", { text: `Recherche : « ${q} »` }), fil, sections);
   }
 
   // ---------- blocs interactifs
