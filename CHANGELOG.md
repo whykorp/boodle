@@ -12,6 +12,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 - `outils/dev.py` : lance Boodle en local en une commande (http://localhost:8080) pour tester une branche.
 
 ### Modifié
+- **Liste des fiches modernisée** : onglets matières en pilules (dégradé de la couleur de la matière, plus de barre de défilement visible), filtres en contrôle segmenté arrondi, cartes aux coins doux avec un halo de la couleur de la matière, icône en relief et infos en puces (type, prof, « il y a 3 j »), bouton « Voir les N → » en pilule.
 - **Nouvelle barre du haut** : barre flottante en verre aux coins arrondis, qui se resserre quand on défile ; logo avec une petite marque ; les liens Admin / Compte / Déconnexion passent dans un menu sous un avatar à tes initiales (avec Ma progression et Contrôles), utilisable au clavier ; bouton de thème avec ◐ / ☀️ / 🌙.
 - **Accueil en plein écran** : le bandeau (tuiles + recherche) occupe le premier écran, centré ; un cran de molette ou « Voir la suite ↓ » amène au reste (annonces, agenda, contrôles, fiches), qui apparaît en douceur.
 - **Bandeau d'accueil plus clair** : quatre tuiles qui disent quoi faire maintenant (révision du jour avec le nombre de cartes, prochain contrôle, reprendre la dernière fiche ouverte, points faibles ou série de jours), puis une ligne de liens discrets (examen, défi, Pronote, proposer…). Les compteurs de fiches quittent le bandeau.

@@ -1013,3 +1013,71 @@ body.charge main { opacity: .6; transition: opacity .2s .1s; }
 @media (prefers-reduced-motion: reduce) { .topbar, .logo-marque, .avatar, .menu-liste [role="menuitem"] { transition: none; } .menu-liste { animation: none; } }
 .logo .logo-marque { -webkit-background-clip: border-box; background-clip: border-box; color: inherit; }
 .topbar .search:not(.grande) .ac { background: color-mix(in srgb, var(--surface) 97%, var(--accent) 3%); }
+
+/* ===== v2 : liste des fiches modernisée ===== */
+/* onglets matières : pilules en verre, sans barre de défilement, fondu sur les bords */
+.tabs {
+  scrollbar-width: none; padding: .35rem .2rem .7rem; gap: .5rem;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 2.5rem), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 2.5rem), transparent);
+}
+.tabs::-webkit-scrollbar { display: none; }
+.tab {
+  background: color-mix(in srgb, var(--surface) 75%, transparent); border-color: color-mix(in srgb, var(--border) 80%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 2px 8px rgba(15, 20, 40, .06); padding: .5rem .95rem;
+}
+.tab:hover { background: color-mix(in srgb, hsl(var(--h) var(--s) var(--l)) 10%, var(--surface)); }
+.tab[aria-current="page"] {
+  background: linear-gradient(135deg, hsl(var(--h) var(--s) var(--l)), hsl(calc(var(--h) + 30) var(--s) var(--l)));
+  box-shadow: 0 6px 18px color-mix(in srgb, hsl(var(--h) var(--s) var(--l)) 40%, transparent);
+}
+.tab.tout[aria-current="page"] { background: linear-gradient(135deg, #3b5bdb, #7048e8); color: #fff; box-shadow: 0 6px 18px rgba(91, 72, 232, .35); }
+.pastille { box-shadow: 0 0 0 3px color-mix(in srgb, hsl(var(--h) var(--s) var(--l)) 22%, transparent); }
+
+/* barre de filtres : contrôle segmenté arrondi */
+.barre-vues { align-items: center; gap: .7rem; }
+.seg { border-radius: 999px; padding: .25rem; gap: .15rem; background: color-mix(in srgb, var(--surface) 75%, transparent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 2px 8px rgba(15, 20, 40, .06); }
+.seg button, .seg a { border-radius: 999px; padding: .38rem .85rem; }
+.seg button:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.seg button[aria-pressed="true"], .seg a[aria-current="page"] { background: linear-gradient(135deg, #3b5bdb, #7048e8); color: #fff; box-shadow: 0 4px 12px rgba(91, 72, 232, .35); }
+.filtre-tags { border-radius: 999px; padding: .45rem 1rem; background: color-mix(in srgb, var(--surface) 75%, transparent); }
+.filtre-tags[open] { border-radius: 18px; }
+.lien-vue, .barre-vues > .lien-vue { margin-left: auto; padding: .4rem .9rem; border-radius: 999px; border: 1px solid var(--border); text-decoration: none; background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.lien-vue:hover { color: var(--text); border-color: var(--accent); }
+
+/* titres de sections */
+.groupe > h2 { font-size: 1.3rem; letter-spacing: -.01em; margin-bottom: .9rem; }
+.groupe > h2 .pastille { width: .75rem; height: .75rem; }
+.groupe > h2 .compte-tab { font-size: .78rem; padding: .05rem .55rem; }
+.voir-tout { margin-top: .9rem; padding: .45rem 1rem; border-radius: 999px; background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); }
+.voir-tout:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); transform: translateX(3px); }
+
+/* cartes de fiches : coins doux, halo de la couleur de la matière, méta en puces */
+.cartes { gap: .9rem; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); }
+.carte .cote {
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent); border-radius: 18px; padding: 1rem 1.05rem; gap: .85rem;
+  background:
+    radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, hsl(var(--h) var(--s) var(--l)) 14%, transparent), transparent 55%),
+    var(--surface);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 2px 10px rgba(15, 20, 40, .06);
+}
+.carte a { border-radius: 18px; }
+.carte .c-recto { transition: border-color .2s, box-shadow .2s; }
+.carte a:hover .c-recto, .carte a:focus-visible .c-recto { border-color: color-mix(in srgb, hsl(var(--h) var(--s) var(--l)) 55%, var(--border)); box-shadow: 0 10px 28px color-mix(in srgb, hsl(var(--h) var(--s) var(--l)) 22%, transparent); }
+.carte-icone {
+  width: 2.6rem; height: 2.6rem; border-radius: 14px; font-size: 1.35rem;
+  background: linear-gradient(135deg, color-mix(in srgb, hsl(var(--h) var(--s) var(--l)) 28%, var(--surface)), color-mix(in srgb, hsl(var(--h) var(--s) var(--l)) 10%, var(--surface)));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 4px 12px color-mix(in srgb, hsl(var(--h) var(--s) var(--l)) 25%, transparent);
+}
+.carte-texte strong { font-size: 1rem; letter-spacing: -.01em; margin-bottom: .45rem; }
+.carte-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .45rem; font-size: .78rem; color: var(--muted); }
+.carte-meta > span + span::before { content: "·"; margin-right: .45rem; opacity: .6; }
+.carte-meta .puce-genre { padding: .08rem .55rem; border-radius: 999px; font-weight: 700; color: hsl(var(--h) var(--s) var(--l)); background: color-mix(in srgb, hsl(var(--h) var(--s) var(--l)) 13%, transparent); }
+.carte-meta .puce-genre + span::before { content: none; }
+.carte .c-verso { border-radius: 18px; background: linear-gradient(135deg, color-mix(in srgb, hsl(var(--h) var(--s) var(--l)) 22%, var(--surface)), var(--surface)); }
+@media (prefers-reduced-motion: reduce) { .voir-tout:hover { transform: none; } }
+@media (max-width: 640px) {
+  .seg { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+  .seg::-webkit-scrollbar { display: none; }
+  .seg button, .seg a { white-space: nowrap; flex: none; }
+}

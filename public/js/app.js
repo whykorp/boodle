@@ -402,7 +402,10 @@
             el("span", { class: "carte-icone", "aria-hidden": "true", text: ICONES_GENRE[g] }),
             el("span", { class: "carte-texte" },
               el("strong", {}, favoris().has(f.id) ? "⭐ " : "", f.titre),
-              el("small", { text: [NOMS_GENRE[g], f.prof, "maj " + dateFr(f.maj)].filter(Boolean).join(" · ") }),
+              el("span", { class: "carte-meta" },
+                el("span", { class: "puce-genre", text: NOMS_GENRE[g] }),
+                f.prof ? el("span", { text: f.prof }) : null,
+                el("span", { class: "carte-date", title: "Mise à jour le " + dateFr(f.maj), text: depuisJour(f.maj) })),
               sc ? el("span", { class: "record", text: `🏆 ${sc.meilleur} %` }) : null)),
           el("span", { class: "cote c-verso", "aria-hidden": "true" },
             el("span", { class: "verso-titre", text: f.chapitre || f.theme || f.matiere || NOMS_GENRE[g] }),
@@ -695,6 +698,16 @@
     return (a.chapitre + a.titre).localeCompare(b.chapitre + b.titre, "fr", { numeric: true });
   }
 
+  // « aujourd'hui », « hier », « il y a 3 j », « il y a 2 sem. », sinon la date
+  function depuisJour(iso) {
+    const j = -joursAvant((iso || "").slice(0, 10));
+    if (!Number.isFinite(j)) return dateFr(iso);
+    if (j <= 0) return "aujourd'hui";
+    if (j === 1) return "hier";
+    if (j < 14) return `il y a ${j} j`;
+    if (j < 60) return `il y a ${Math.round(j / 7)} sem.`;
+    return dateFr(iso);
+  }
   function dateFr(iso) {
     const [a, mo, j] = (iso || "").split("-");
     return j ? `${j}/${mo}/${a}` : iso;
