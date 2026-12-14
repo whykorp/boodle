@@ -1081,3 +1081,11 @@ body.charge main { opacity: .6; transition: opacity .2s .1s; }
   .seg::-webkit-scrollbar { display: none; }
   .seg button, .seg a { white-space: nowrap; flex: none; }
 }
+/* dos des cartes de fiches : compact, tient toujours dans la hauteur du recto */
+.carte .cote { min-height: 6.4rem; }
+.carte .c-verso { padding: .7rem 1rem; gap: .35rem; justify-content: space-between; }
+.carte .verso-titre { -webkit-line-clamp: 1; }
+.carte .verso-tags { max-height: 1.45rem; }
+.verso-pied { display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-size: .8rem; }
+.verso-etat { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.verso-pied .verso-action { margin: 0; white-space: nowrap; }

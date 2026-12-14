@@ -410,10 +410,9 @@
           el("span", { class: "cote c-verso", "aria-hidden": "true" },
             el("span", { class: "verso-titre", text: f.chapitre || f.theme || f.matiere || NOMS_GENRE[g] }),
             (f.tags || []).length ? el("span", { class: "verso-tags" }, f.tags.slice(0, 4).map(t => el("span", { class: "tag", text: t }))) : null,
-            el("span", { class: "verso-lignes" },
-              el("span", { text: lue ? "✓ Ouverte le " + dateFr(lue) : "Pas encore ouverte" }),
-              sc ? el("span", { text: `Meilleur score : ${sc.meilleur} %` }) : null),
-            el("span", { class: "verso-action", text: lue ? "Revoir →" : "Découvrir →" }))))), f.matiere);
+            el("span", { class: "verso-pied" },
+              el("span", { class: "verso-etat", text: (lue ? "✓ Ouverte le " + dateFr(lue) : "Pas encore ouverte") + (sc ? ` · 🏆 ${sc.meilleur} %` : "") }),
+              el("span", { class: "verso-action", text: lue ? "Revoir →" : "Découvrir →" })))))), f.matiere);
   }
 
   function ongletsBarre(label, items, actif, lien) {
