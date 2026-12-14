@@ -904,3 +904,5 @@ section.installation .btn { width: auto; }
   .flip-int { transition: none; }
   .flip:not([aria-pressed="true"]):hover .flip-int { transform: none; }
 }
+/* barre arrimée en haut après le scroll : petit reflet pour montrer qu'elle vient du bandeau */
+.topbar .search.arrimee input { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); box-shadow: inset 0 1px 1px rgba(255, 255, 255, .35), 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); }

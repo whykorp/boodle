@@ -134,6 +134,7 @@
     }
     formQ.hidden = false;
     placerRecherche(null);
+    formQ.classList.remove("arrimee");
     btnDeco.hidden = false;
     lienCompte.hidden = false;
     lienAdmin.hidden = moi.role !== "admin";
@@ -475,8 +476,38 @@
       reveler(suite);
     } else vider(...reste);
     main.querySelectorAll('.tabs [aria-current="page"]').forEach(a => { const t = a.parentElement; t.scrollLeft = a.offsetLeft - t.offsetLeft - (t.clientWidth - a.offsetWidth) / 2; });
-    if (!m) placerRecherche(fenteRecherche);
+    if (!m) { placerRecherche(fenteRecherche); arrimerAuScroll(fenteRecherche); }
     window.scrollTo(0, 0);
+  }
+
+  // Accueil : quand la grande barre sort par le haut, elle glisse dans la barre du haut et s'y fixe ;
+  // quand on remonte, elle retourne dans le bandeau. Animation « FLIP » : on part de l'ancienne position.
+  function deplacerRecherche(dest) {
+    const r0 = formQ.getBoundingClientRect();
+    placerRecherche(dest);
+    const r1 = formQ.getBoundingClientRect();
+    if (!r0.width || !r1.width || matchMedia("(prefers-reduced-motion: reduce)").matches || !formQ.animate) return;
+    formQ.animate([
+      { transformOrigin: "top left", transform: `translate(${r0.left - r1.left}px, ${r0.top - r1.top}px) scale(${r0.width / r1.width}, ${r0.height / r1.height})` },
+      { transformOrigin: "top left", transform: "none" },
+    ], { duration: 480, easing: "cubic-bezier(.3, 1.25, .5, 1)" });
+  }
+  function arrimerAuScroll(fente) {
+    fente.style.minHeight = fente.offsetHeight + "px"; // garde la place : la page ne saute pas
+    const barre = document.querySelector(".topbar");
+    let attente = false;
+    const verifier = () => {
+      attente = false;
+      if (!document.body.contains(fente)) { removeEventListener("scroll", auScroll); return; }
+      if (document.activeElement === champQ) return; // on ne déplace pas un champ en cours de saisie
+      const r = fente.getBoundingClientRect(), h = barre.offsetHeight;
+      const dansBandeau = formQ.parentElement === fente;
+      // marge entre les deux seuils : pas d'aller-retour quand la barre du haut change de hauteur (téléphone)
+      if (dansBandeau && r.bottom < h) { deplacerRecherche(null); formQ.classList.add("arrimee"); }
+      else if (!dansBandeau && formQ.parentElement === barre && r.top > h + 40) { formQ.classList.remove("arrimee"); deplacerRecherche(fente); }
+    };
+    const auScroll = () => { if (!attente) { attente = true; requestAnimationFrame(verifier); } };
+    addEventListener("scroll", auScroll, { passive: true });
   }
 
   // Fait apparaître en douceur les blocs quand ils arrivent à l'écran.
