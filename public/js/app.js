@@ -3,6 +3,12 @@
   const main = document.getElementById("contenu");
   const formQ = document.getElementById("form-recherche");
   const champQ = document.getElementById("q");
+  // La recherche vit dans la barre du haut, sauf sur l'accueil où elle passe en grand au centre.
+  const barreActions = document.querySelector(".topbar .actions");
+  function placerRecherche(dest) {
+    if (dest) { dest.append(formQ); formQ.classList.add("grande"); }
+    else if (formQ.parentElement !== barreActions.parentElement) { barreActions.before(formQ); formQ.classList.remove("grande"); }
+  }
   const btnDeco = document.getElementById("btn-deco");
   const btnTheme = document.getElementById("btn-theme");
   const lienAdmin = document.getElementById("lien-admin");
@@ -127,6 +133,7 @@
       try { moi = await api("moi"); } catch (_) { return; }
     }
     formQ.hidden = false;
+    placerRecherche(null);
     btnDeco.hidden = false;
     lienCompte.hidden = false;
     lienAdmin.hidden = moi.role !== "admin";
@@ -433,9 +440,13 @@
     }
 
     const nb = g => liste.filter(f => (f.genre || "fiche") === g).length;
-    const hero = el("section", { class: "hero" },
+    const fenteRecherche = el("div", { class: "hero-search" });
+    const hero = el("section", { class: "hero hero-recherche" },
       el("h1", {}, "Salut ", el("span", { class: "accent", text: moi.nom.split(" ")[0] }), " 👋"),
-      el("p", { text: "Toutes les fiches de la classe, au même endroit." }),
+      el("p", { text: "Qu'est-ce que tu veux réviser ?" }),
+      fenteRecherche,
+      el("p", { class: "hero-astuce" }, "Définitions et fiches s'affichent pendant que tu tapes · raccourci ",
+        el("kbd", { text: "/" }), " ou ", el("kbd", { text: "Ctrl" }), "+", el("kbd", { text: "K" })),
       el("div", { class: "hero-actions" },
         (() => {
           const a = el("a", { class: "hero-btn", href: "#/revision", text: "🔁 Révision du jour" });
@@ -464,6 +475,7 @@
     vider(regl ? bandeauxAnnonces(regl) : null, m ? null : hero, pn ? blocAujourdhui(pn) : zonePerso, regl ? prochainsControles(regl) : null, tabsM, tabsP, raccourcis,
       el("div", { class: "barre-vues" }, genres, filtreTags, bascule), sections);
     main.querySelectorAll('.tabs [aria-current="page"]').forEach(a => { const t = a.parentElement; t.scrollLeft = a.offsetLeft - t.offsetLeft - (t.clientWidth - a.offsetWidth) / 2; });
+    if (!m) placerRecherche(fenteRecherche);
     window.scrollTo(0, 0);
   }
 

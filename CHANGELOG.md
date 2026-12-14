@@ -9,6 +9,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 - `outils/dev.py` : lance Boodle en local en une commande (http://localhost:8080) pour tester une branche.
 
 ### Modifié
+- **Recherche au centre de l'accueil** : grande barre de recherche au milieu du bandeau d'accueil (« Qu'est-ce que tu veux réviser ? »). Sur les autres pages, elle reste dans la barre du haut, désormais centrée.
 - **Page de résultats** en trois sections bien distinctes : 📖 Définitions (cartes mises en avant, texte complet et source), 📚 Fiches, 📝 Passages de cours (extrait surligné, centré sur le mot cherché). Les petits mots (« de », « la »…) sont ignorés et les titres ne sont plus comptés comme passages.
 
 ## [1.3.0] - 2026-12-09

@@ -662,3 +662,34 @@ section.installation .btn { width: auto; }
 .rs-chip { display: inline-flex; align-items: center; gap: .3rem; padding: .45rem .8rem; border-radius: 999px; text-decoration: none; color: var(--text); background: var(--surface); border: 1px solid var(--border); font-weight: 600; font-size: .92rem; }
 .rs-chip:hover { border-color: var(--accent); }
 .rs-mat { font-weight: 500; font-size: .78rem; color: var(--muted); margin-left: .2rem; }
+
+/* ===== v2 : recherche au centre de l'accueil ===== */
+@media (min-width: 641px) {
+  .topbar { display: grid; grid-template-columns: 1fr minmax(0, 560px) 1fr; }
+  .topbar .logo { grid-column: 1; justify-self: start; }
+  .topbar .search { grid-column: 2; width: 100%; max-width: none; }
+  .topbar .actions { grid-column: 3; justify-self: end; }
+}
+.hero-recherche { text-align: center; overflow: visible; padding: 2.4rem 1.5rem 1.6rem; }
+.hero-recherche::after { display: none; }
+.hero-recherche h1 { font-size: 1.9rem; }
+.hero-recherche > p { margin-bottom: 1.1rem; }
+.hero-search { position: relative; z-index: 3; max-width: 680px; margin: 0 auto; }
+.search.grande { max-width: none; text-align: left; }
+.search.grande::before { content: "🔎"; position: absolute; left: 1.1rem; top: 50%; transform: translateY(-50%); font-size: 1.1rem; pointer-events: none; }
+.search.grande input {
+  font-size: 1.15rem; padding: 1rem 1.3rem 1rem 3rem; background: var(--surface); color: var(--text);
+  border: 2px solid transparent; box-shadow: 0 10px 30px rgba(0, 0, 0, .22);
+}
+.search.grande input:focus { border-color: #fff; box-shadow: 0 0 0 4px rgba(255, 255, 255, .35), 0 10px 30px rgba(0, 0, 0, .22); }
+.search.grande .ac { color: var(--text); text-align: left; box-shadow: 0 16px 40px rgba(0, 0, 0, .28); }
+.hero-astuce { font-size: .85rem; opacity: .85; margin: .7rem 0 1.3rem !important; }
+.hero-astuce kbd { font: inherit; font-size: .8rem; padding: .05rem .4rem; border-radius: 5px; border: 1px solid rgba(255, 255, 255, .5); background: rgba(255, 255, 255, .14); }
+.hero-recherche .hero-actions, .hero-recherche .stats { justify-content: center; }
+@media (max-width: 640px) {
+  .hero-recherche { padding: 1.6rem 1rem 1.2rem; }
+  .hero-recherche h1 { font-size: 1.5rem; }
+  .search.grande input { font-size: 1.05rem; padding: .85rem 1rem .85rem 2.7rem; }
+  .search.grande::before { left: .9rem; }
+  .hero-astuce { display: none; }
+}
