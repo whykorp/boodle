@@ -439,44 +439,71 @@
       } else sections.push(...parChap(filtrees));
     }
 
-    const nb = g => liste.filter(f => (f.genre || "fiche") === g).length;
+    const regl = m ? null : await reglages();
     const fenteRecherche = el("div", { class: "hero-search" });
-    const hero = el("section", { class: "hero hero-recherche" },
-      el("h1", {}, "Salut ", el("span", { class: "accent", text: moi.nom.split(" ")[0] }), " 👋"),
-      el("p", { text: "Qu'est-ce que tu veux réviser ?" }),
-      el("div", { class: "hero-actions" },
-        (() => {
-          const a = el("a", { class: "hero-btn", href: "#/revision", text: "🔁 Révision du jour" });
-          nbCartesDuJour().then(n => { if (n) a.textContent = `🔁 Révision du jour (${n})`; });
-          return a;
-        })(),
-        el("a", { class: "hero-btn", href: "#/examen", text: "🎯 Mode examen" }),
-        el("a", { class: "hero-btn", href: "#/defi", text: "🏆 Défi de la semaine" }),
-        el("a", { class: "hero-btn discret", href: "#/progression" }, (() => { const s = serie(); return s ? `🔥 ${s} j · Ma progression` : "📊 Ma progression"; })()),
-        moi.pronote ? el("a", { class: "hero-btn discret", href: "#/pronote", text: "🎓 Mon Pronote" }) : null,
-        (() => { const n = Object.keys(local.lire("ratees", {})).length; return n ? el("a", { class: "hero-btn discret", href: "#/points-faibles", text: `🩹 Points faibles (${n})` }) : null; })(),
-        el("a", { class: "hero-btn discret", href: "#/proposer", text: "✚ Proposer" }),
-        el("a", { class: "hero-btn discret", href: "#/demandes", text: "Mes demandes" })),
-      el("div", { class: "stats" }, Object.keys(NOMS_GENRE).filter(nb).map(g =>
-        el("a", { class: "stat", href: lien({ genre: g, m: "", p: "" }) }, el("strong", { text: String(nb(g)) }), " ", ICONES_GENRE[g] + " " + NOMS_GENRE[g]))),
-      fenteRecherche,
-      el("p", { class: "hero-astuce" }, "Définitions et fiches s'affichent pendant que tu tapes · raccourci ",
-        el("kbd", { text: "/" }), " ou ", el("kbd", { text: "Ctrl" }), "+", el("kbd", { text: "K" })));
+    const hero = m ? null : heroAccueil(liste, regl, fenteRecherche);
 
     const bascule = el("a", { class: "lien-vue", href: "#/?" + (vue === "bloc" ? "" : "vue=bloc"), text: vue === "bloc" ? "Voir par matière" : "Voir par " + CONFIG.groupe.toLowerCase() });
     const raccourcis = m && vue === "prof" ? el("div", { class: "raccourcis" },
       el("a", { class: "btn secondaire petit", href: "#/revision?m=" + encodeURIComponent(m), text: `🔁 Réviser ${m}` }),
       el("a", { class: "btn secondaire petit", href: "#/examen?m=" + encodeURIComponent(m), text: `🎯 Examen ${m}` })) : null;
-    const regl = m ? null : await reglages();
     const pn = m || moi.pronote ? null : await pronote();
     const zonePerso = !m && moi.pronote ? el("div", { class: "pn-attente" }) : null;
     if (zonePerso) pronotePerso().then(d => zonePerso.replaceWith(blocAujourdhui({ ...d, mes_groupes: [], groupes: [] }, true) || ""))
       .catch(async () => { const c = await pronote(); zonePerso.replaceWith((c && blocAujourdhui(c)) || ""); });
-    vider(regl ? bandeauxAnnonces(regl) : null, m ? null : hero, pn ? blocAujourdhui(pn) : zonePerso, regl ? prochainsControles(regl) : null, tabsM, tabsP, raccourcis,
+    vider(regl ? bandeauxAnnonces(regl) : null, hero, pn ? blocAujourdhui(pn) : zonePerso, regl ? prochainsControles(regl) : null, tabsM, tabsP, raccourcis,
       el("div", { class: "barre-vues" }, genres, filtreTags, bascule), sections);
     main.querySelectorAll('.tabs [aria-current="page"]').forEach(a => { const t = a.parentElement; t.scrollLeft = a.offsetLeft - t.offsetLeft - (t.clientWidth - a.offsetWidth) / 2; });
     if (!m) placerRecherche(fenteRecherche);
     window.scrollTo(0, 0);
+  }
+
+  // Bandeau d'accueil : quelques tuiles qui disent quoi faire maintenant, puis la grande recherche.
+  function heroAccueil(liste, regl, fenteRecherche) {
+    const s = serie();
+    const nbRatees = Object.keys(local.lire("ratees", {})).length;
+    const tuile = (href, icone, titre, detail, cls) => el("a", { class: "tuile" + (cls ? " " + cls : ""), href },
+      el("span", { class: "tuile-ico", "aria-hidden": "true", text: icone }),
+      el("span", { class: "tuile-titre", text: titre }),
+      el("span", { class: "tuile-detail", text: detail }));
+    const tuiles = [], pris = new Set();
+
+    // 1. révision du jour (le nombre arrive juste après)
+    const rev = tuile("#/revision", "🔁", "Révision du jour", "…", "principale");
+    nbCartesDuJour().then(n => {
+      rev.querySelector(".tuile-detail").textContent = n ? `${n} carte${n > 1 ? "s" : ""} à revoir` : "Tout est à jour ✓";
+      if (!n) rev.classList.remove("principale");
+    });
+    tuiles.push(rev); pris.add("revision");
+
+    // 2. prochain contrôle, sinon mode examen
+    const ctrl = (regl && regl.controles || []).filter(k => joursAvant(k.date) >= 0).sort((a, b) => a.date.localeCompare(b.date))[0];
+    if (ctrl) tuiles.push(colorer(tuile("#/controle/" + ctrl.id, ctrl.emoji || "📅", "Prochain contrôle", `${nomControle(ctrl)} · ${quand(ctrl)}`, joursAvant(ctrl.date) <= 7 ? "urgent" : ""), ctrl.matiere));
+    else { tuiles.push(tuile("#/examen", "🎯", "Mode examen", "Teste-toi sur une matière")); pris.add("examen"); }
+
+    // 3. reprendre la dernière fiche ouverte, sinon les nouveautés
+    const der = local.lire("derniere-fiche", null);
+    const fDer = der && liste.find(f => f.id === der);
+    if (fDer) tuiles.push(tuile("#/fiche/" + encodeURIComponent(fDer.id), "📖", "Reprendre", fDer.titre));
+    else tuiles.push(tuile("#/examen", "🎯", "Mode examen", "Teste-toi sur une matière")), pris.add("examen");
+
+    // 4. points faibles s'il y en a, sinon progression
+    if (nbRatees) { tuiles.push(tuile("#/points-faibles", "🩹", "Points faibles", `${nbRatees} question${nbRatees > 1 ? "s" : ""} à retravailler`)); pris.add("points-faibles"); }
+    else { tuiles.push(tuile("#/progression", s ? "🔥" : "📊", "Ma progression", s ? `${s} jour${s > 1 ? "s" : ""} de suite` : "Commence ta série aujourd'hui")); pris.add("progression"); }
+
+    const liens = [
+      ["examen", "#/examen", "🎯 Mode examen"], ["defi", "#/defi", "🏆 Défi"], ["progression", "#/progression", s ? `🔥 ${s} j · Progression` : "📊 Progression"],
+      ["pronote", "#/pronote", "🎓 Mon Pronote"], ["proposer", "#/proposer", "✚ Proposer une fiche"], ["demandes", "#/demandes", "Mes demandes"],
+    ].filter(([k]) => !pris.has(k) && (k !== "pronote" || moi.pronote));
+
+    return el("section", { class: "hero hero-recherche" },
+      el("h1", {}, "Salut ", el("span", { class: "accent", text: moi.nom.split(" ")[0] }), " 👋"),
+      el("p", { class: "hero-sous", text: "On révise quoi aujourd'hui ?" }),
+      el("nav", { class: "tuiles", "aria-label": "Raccourcis" }, tuiles),
+      el("nav", { class: "hero-liens", "aria-label": "Autres pages" }, liens.map(([, h, t]) => el("a", { href: h, text: t }))),
+      fenteRecherche,
+      el("p", { class: "hero-astuce" }, "Définitions et fiches s'affichent pendant que tu tapes · raccourci ",
+        el("kbd", { text: "/" }), " ou ", el("kbd", { text: "Ctrl" }), "+", el("kbd", { text: "K" })));
   }
 
   function parChapitre(a, b) {
@@ -1484,6 +1511,7 @@
     const l = local.lire("lues", {});
     l[id] = jourISO();
     local.ecrire("lues", l);
+    local.ecrire("derniere-fiche", id);
     noterActivite();
   }
   const cleQ = (fid, q) => fid + "|" + q;
