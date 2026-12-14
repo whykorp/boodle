@@ -792,3 +792,22 @@ section.installation .btn { width: auto; }
   .tuile-titre { font-size: .92rem; line-height: 1.2; }
 }
 @media (prefers-reduced-motion: reduce) { .tuile { transition: none; } .tuile:hover { transform: none; } }
+
+/* ===== v2 : bandeau plein écran, le reste au scroll ===== */
+.ecran-accueil {
+  min-height: calc(100vh - 4.6rem); min-height: calc(100svh - 4.6rem);
+  display: flex; flex-direction: column; justify-content: center; align-items: stretch; gap: 1rem;
+  margin-top: -1.25rem; padding: 1.25rem 0 .5rem;
+}
+.ecran-accueil .hero { margin-bottom: 0; }
+.voir-suite {
+  align-self: center; display: flex; flex-direction: column; align-items: center; gap: .1rem;
+  background: none; border: none; color: var(--muted); font-size: .85rem; padding: .3rem .8rem; border-radius: 10px;
+}
+.voir-suite:hover, .voir-suite:focus-visible { color: var(--text); }
+.voir-suite-fleche { font-size: 1.3rem; line-height: 1; animation: rebond-fleche 1.8s ease-in-out infinite; }
+@keyframes rebond-fleche { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(6px); } }
+.suite-accueil { scroll-margin-top: 4.5rem; padding-top: .5rem; }
+.apparait { opacity: 0; transform: translateY(18px); transition: opacity .5s ease, transform .5s cubic-bezier(.2, .8, .3, 1); }
+.apparait.vu { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .voir-suite-fleche { animation: none; } }

@@ -451,12 +451,47 @@
     const zonePerso = !m && moi.pronote ? el("div", { class: "pn-attente" }) : null;
     if (zonePerso) pronotePerso().then(d => zonePerso.replaceWith(blocAujourdhui({ ...d, mes_groupes: [], groupes: [] }, true) || ""))
       .catch(async () => { const c = await pronote(); zonePerso.replaceWith((c && blocAujourdhui(c)) || ""); });
-    vider(regl ? bandeauxAnnonces(regl) : null, hero, pn ? blocAujourdhui(pn) : zonePerso, regl ? prochainsControles(regl) : null, tabsM, tabsP, raccourcis,
-      el("div", { class: "barre-vues" }, genres, filtreTags, bascule), sections);
+    const reste = [regl ? bandeauxAnnonces(regl) : null, pn ? blocAujourdhui(pn) : zonePerso, regl ? prochainsControles(regl) : null, tabsM, tabsP, raccourcis,
+      el("div", { class: "barre-vues" }, genres, filtreTags, bascule), sections];
+    if (hero) {
+      // Accueil : le bandeau occupe le premier écran, centré ; le reste apparaît au scroll.
+      const suite = el("div", { class: "suite-accueil", id: "suite" }, reste.flat(Infinity).filter(Boolean));
+      const fleche = el("button", { type: "button", class: "voir-suite", "aria-label": "Voir la suite" },
+        el("span", { text: "Voir la suite" }), el("span", { class: "voir-suite-fleche", "aria-hidden": "true", text: "↓" }));
+      fleche.addEventListener("click", () => suite.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));
+      vider(el("section", { class: "ecran-accueil" }, hero, fleche), suite);
+      reveler(suite);
+    } else vider(...reste);
     main.querySelectorAll('.tabs [aria-current="page"]').forEach(a => { const t = a.parentElement; t.scrollLeft = a.offsetLeft - t.offsetLeft - (t.clientWidth - a.offsetWidth) / 2; });
     if (!m) placerRecherche(fenteRecherche);
     window.scrollTo(0, 0);
   }
+
+  // Fait apparaître en douceur les blocs quand ils arrivent à l'écran.
+  function reveler(conteneur) {
+    if (!("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const obs = new IntersectionObserver(entrees => entrees.forEach(e => {
+      if (e.isIntersecting) { e.target.classList.add("vu"); obs.unobserve(e.target); }
+    }), { rootMargin: "0px 0px -8% 0px" });
+    for (const n of conteneur.children) { n.classList.add("apparait"); obs.observe(n); }
+  }
+
+  // Accueil : un cran de molette vers le bas depuis le bandeau amène directement à la suite,
+  // un cran vers le haut en haut de la suite ramène au bandeau. Le reste du défilement est normal.
+  let glisseEnCours = false;
+  window.addEventListener("wheel", ev => {
+    const suite = document.getElementById("suite");
+    if (!suite || ev.ctrlKey || Math.abs(ev.deltaY) < Math.abs(ev.deltaX)) return;
+    if (document.body.classList.contains("recherche-active")) return;
+    const cible = suite.getBoundingClientRect().top + scrollY - 72;
+    const vers = ev.deltaY > 0 && scrollY < cible - 10 ? cible : ev.deltaY < 0 && scrollY > 10 && scrollY <= cible + 10 ? 0 : null;
+    if (vers === null) return;
+    ev.preventDefault();
+    if (glisseEnCours) return;
+    glisseEnCours = true;
+    scrollTo({ top: vers, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    setTimeout(() => { glisseEnCours = false; }, 700);
+  }, { passive: false });
 
   // Bandeau d'accueil : quelques tuiles qui disent quoi faire maintenant, puis la grande recherche.
   function heroAccueil(liste, regl, fenteRecherche) {

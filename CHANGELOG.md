@@ -9,6 +9,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 - `outils/dev.py` : lance Boodle en local en une commande (http://localhost:8080) pour tester une branche.
 
 ### Modifié
+- **Accueil en plein écran** : le bandeau (tuiles + recherche) occupe le premier écran, centré ; un cran de molette ou « Voir la suite ↓ » amène au reste (annonces, agenda, contrôles, fiches), qui apparaît en douceur.
 - **Bandeau d'accueil plus clair** : quatre tuiles qui disent quoi faire maintenant (révision du jour avec le nombre de cartes, prochain contrôle, reprendre la dernière fiche ouverte, points faibles ou série de jours), puis une ligne de liens discrets (examen, défi, Pronote, proposer…). Les compteurs de fiches quittent le bandeau.
 - **Recherche au centre de l'accueil** : grande barre de recherche en bas du bandeau d'accueil ; effet « liquid glass » (verre translucide, reflets) ; quand on clique dedans, elle se décolle avec un rebond élastique et le reste de la page est flouté (clic à côté ou Échap pour revenir). Sur les autres pages, elle reste dans la barre du haut, désormais centrée.
 - **Page de résultats** en trois sections bien distinctes : 📖 Définitions (cartes mises en avant, texte complet et source), 📚 Fiches, 📝 Passages de cours (extrait surligné, centré sur le mot cherché). Les petits mots (« de », « la »…) sont ignorés et les titres ne sont plus comptés comme passages.
