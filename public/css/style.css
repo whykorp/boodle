@@ -955,3 +955,5 @@ body.charge main { opacity: .6; transition: opacity .2s .1s; }
 @media (prefers-reduced-motion: reduce) {
   .chargeur, .chargeur-logo span, .chargeur-pile span, body.charge::before, .pn-attente:empty, .squelette { animation: none; }
 }
+.chargeur.sortie { animation: chargeur-sortie .35s ease forwards; }
+@keyframes chargeur-sortie { to { opacity: 0; transform: scale(1.04); filter: blur(4px); } }

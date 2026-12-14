@@ -3042,6 +3042,17 @@
   }
 
   window.addEventListener("hashchange", rendre);
-  fetch("api/config", { credentials: "same-origin" }).then(r => r.ok ? r.json() : null).catch(() => null)
-    .then(c => { appliquerConfig(c); rendre(); });
+  // L'écran de chargement reste au moins DUREE_CHARGEUR ms à l'ouverture du site (pour qu'on le voie),
+  // puis s'efface en fondu. Seulement au premier affichage : la navigation reste instantanée.
+  const DUREE_CHARGEUR = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1600;
+  const attendre = ms => new Promise(ok => setTimeout(ok, ms));
+  Promise.all([
+    fetch("api/config", { credentials: "same-origin" }).then(r => r.ok ? r.json() : null).catch(() => null),
+    attendre(Math.max(0, DUREE_CHARGEUR - performance.now())),
+  ]).then(async ([c]) => {
+    const chargeur = main.querySelector(".chargeur");
+    if (chargeur && DUREE_CHARGEUR) { chargeur.classList.add("sortie"); await attendre(350); }
+    appliquerConfig(c);
+    rendre();
+  });
 })();
