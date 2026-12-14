@@ -677,12 +677,6 @@ section.installation .btn { width: auto; }
 .hero-search { position: relative; z-index: 3; max-width: 680px; margin: 0 auto; }
 .search.grande { max-width: none; text-align: left; }
 .search.grande::before { content: "🔎"; position: absolute; left: 1.1rem; top: 50%; transform: translateY(-50%); font-size: 1.1rem; pointer-events: none; }
-.search.grande input {
-  font-size: 1.15rem; padding: 1rem 1.3rem 1rem 3rem; background: var(--surface); color: var(--text);
-  border: 2px solid transparent; box-shadow: 0 10px 30px rgba(0, 0, 0, .22);
-}
-.search.grande input:focus { border-color: #fff; box-shadow: 0 0 0 4px rgba(255, 255, 255, .35), 0 10px 30px rgba(0, 0, 0, .22); }
-.search.grande .ac { color: var(--text); text-align: left; box-shadow: 0 16px 40px rgba(0, 0, 0, .28); }
 .hero-recherche .stats { margin-bottom: 1.5rem; }
 .hero-astuce { font-size: .85rem; opacity: .85; margin: .7rem 0 0 !important; }
 /* barre « décollée » + page floutée quand on clique dedans */
@@ -693,10 +687,6 @@ section.installation .btn { width: auto; }
   transition: opacity .2s ease;
 }
 .recherche-active .voile-recherche { opacity: 1; pointer-events: auto; }
-.hero-search { transition: transform .2s ease; }
-.recherche-active .hero-search { z-index: 31; transform: translateY(-6px) scale(1.03); }
-.recherche-active .search.grande input { box-shadow: 0 0 0 4px rgba(255, 255, 255, .35), 0 22px 50px rgba(0, 0, 0, .35); }
-@media (prefers-reduced-motion: reduce) { .voile-recherche, .hero-search { transition: none; } .recherche-active .hero-search { transform: none; } }
 .hero-astuce kbd { font: inherit; font-size: .8rem; padding: .05rem .4rem; border-radius: 5px; border: 1px solid rgba(255, 255, 255, .5); background: rgba(255, 255, 255, .14); }
 .hero-recherche .hero-actions, .hero-recherche .stats { justify-content: center; }
 @media (max-width: 640px) {
@@ -706,3 +696,65 @@ section.installation .btn { width: auto; }
   .search.grande::before { left: .9rem; }
   .hero-astuce { display: none; }
 }
+
+/* ===== v2 : barre « liquid glass » ===== */
+.search.grande input {
+  position: relative; font-size: 1.15rem; padding: 1rem 1.3rem 1rem 3rem; color: var(--text);
+  background: color-mix(in srgb, var(--surface) 68%, transparent);
+  backdrop-filter: blur(18px) saturate(180%); -webkit-backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, .55);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, .7), inset 0 -10px 20px -14px rgba(255, 255, 255, .5), 0 10px 30px rgba(0, 0, 0, .2);
+}
+.search.grande input::placeholder { color: color-mix(in srgb, var(--text) 62%, transparent); }
+.search.grande input:focus { outline: none; border-color: rgba(255, 255, 255, .85); box-shadow: inset 0 1px 1px rgba(255, 255, 255, .8), inset 0 -10px 20px -14px rgba(255, 255, 255, .6), 0 0 0 4px rgba(255, 255, 255, .25), 0 10px 30px rgba(0, 0, 0, .22); }
+/* reflet sur le bord du verre */
+.search.grande::after {
+  content: ""; position: absolute; inset: 0; border-radius: 999px; pointer-events: none; z-index: 2;
+  padding: 1.5px; background: linear-gradient(120deg, rgba(255, 255, 255, .95), rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, 0) 65%, rgba(255, 255, 255, .6));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+/* éclat qui balaie le verre au décollage */
+.hero-search::before {
+  content: ""; position: absolute; inset: 0; border-radius: 999px; pointer-events: none; z-index: 2;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, .55) 48%, transparent 60%) no-repeat;
+  background-size: 250% 100%; background-position: 130% 0; opacity: 0;
+}
+.search.grande .ac {
+  color: var(--text); text-align: left; transform-origin: top center;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  backdrop-filter: blur(24px) saturate(180%); -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, .45);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, .5), 0 20px 50px rgba(0, 0, 0, .3);
+  animation: goutte .45s cubic-bezier(.2, .9, .3, 1.25);
+}
+.hero-search { transform-origin: center; }
+.recherche-active .hero-search { z-index: 31; animation: decoller .65s cubic-bezier(.3, .7, .3, 1) forwards; }
+.recherche-active .hero-search::before { animation: eclat .9s ease-out .1s; }
+.hero-search.recoller { animation: recoller .45s cubic-bezier(.3, .7, .3, 1); }
+@keyframes decoller {
+  0%   { transform: translateY(0) scale(1, 1); }
+  22%  { transform: translateY(3px) scale(1.05, .88); }
+  48%  { transform: translateY(-16px) scale(.97, 1.1); }
+  68%  { transform: translateY(-7px) scale(1.04, .97); }
+  84%  { transform: translateY(-11px) scale(1.02, 1.01); }
+  100% { transform: translateY(-10px) scale(1.03, 1.03); }
+}
+@keyframes recoller {
+  0%   { transform: translateY(-10px) scale(1.03, 1.03); }
+  55%  { transform: translateY(2px) scale(1.04, .92); }
+  80%  { transform: translateY(-1px) scale(.99, 1.02); }
+  100% { transform: none; }
+}
+@keyframes goutte {
+  0%   { opacity: 0; transform: translateY(-14px) scale(.92, .6); border-radius: 40px; }
+  60%  { opacity: 1; transform: translateY(2px) scale(1.01, 1.03); }
+  100% { transform: none; }
+}
+@keyframes eclat { 0% { opacity: 1; background-position: 130% 0; } 100% { opacity: 0; background-position: -30% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .voile-recherche { transition: none; }
+  .recherche-active .hero-search, .hero-search.recoller, .search.grande .ac, .recherche-active .hero-search::before { animation: none; }
+}
+.search.grande::before { z-index: 3; }
+@media (max-width: 640px) { .search.grande input { font-size: 1.05rem; padding: .85rem 1rem .85rem 2.7rem; } }

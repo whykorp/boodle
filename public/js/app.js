@@ -603,7 +603,16 @@
   const voile = el("div", { class: "voile-recherche", "aria-hidden": "true" });
   document.body.append(voile);
   voile.addEventListener("mousedown", ev => { ev.preventDefault(); champQ.blur(); });
-  const finFocus = () => document.body.classList.remove("recherche-active");
+  const fente = () => formQ.parentElement;
+  const finFocus = () => {
+    if (!document.body.classList.contains("recherche-active")) return;
+    document.body.classList.remove("recherche-active");
+    const f = fente();
+    if (f && f.classList.contains("hero-search")) {
+      f.classList.add("recoller");
+      setTimeout(() => f.classList.remove("recoller"), 450);
+    }
+  };
   champQ.addEventListener("focus", () => {
     if (!formQ.classList.contains("grande")) return;
     document.body.classList.add("recherche-active");
