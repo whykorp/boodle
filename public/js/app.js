@@ -577,7 +577,7 @@
     let i = 0;
     const cibles = conteneur instanceof Element ? [...conteneur.children] : [...conteneur];
     for (const n of cibles) {
-      if (n.classList.contains("apparait")) continue;
+      if (n.classList.contains("apparait") || n.classList.contains("lecture")) continue;
       const d = Math.min(i++, 6) * 45;
       n.classList.add("apparait");
       if (d) {
@@ -593,6 +593,8 @@
     reveler(main);
     const fiche = main.querySelector("article.fiche");
     if (fiche) reveler(fiche);
+    const texte = main.querySelector(".fiche-texte");
+    if (texte) reveler(texte);
   }
 
   // Accueil : un cran de molette vers le bas depuis le bandeau amène directement à la suite,
@@ -933,10 +935,30 @@
       el("ol", {}, items.map(([q, r]) => el("li", {}, el("div", {}, inline(q)), el("div", { class: "rep" }, inline(r))))));
   }
 
+  function departJeu(icone, phrase, infos) {
+    return [el("div", { class: "depart-icone", "aria-hidden": "true", text: icone }),
+      el("p", { class: "question", text: phrase }),
+      el("ul", { class: "depart-infos" }, infos.filter(Boolean).map(t => el("li", { text: t })))];
+  }
+  // petite pluie de confettis (purement décorative) quand le score est bon
+  function confettis(n) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
+    const z = el("div", { class: "confettis", "aria-hidden": "true" });
+    for (let k = 0; k < n; k++) {
+      const c = el("i");
+      c.style.setProperty("--x", (Math.random() * 100).toFixed(1) + "%");
+      c.style.setProperty("--d", (Math.random() * .5).toFixed(2) + "s");
+      c.style.setProperty("--r", Math.round(Math.random() * 720 - 360) + "deg");
+      c.style.setProperty("--hc", String(Math.round(Math.random() * 360)));
+      z.append(c);
+    }
+    return z;
+  }
+
   function rendreQuiz(b, fiche) {
     const zone = el("div", { class: "quiz-zone" });
     const racine = el("section", { class: "quiz" },
-      el("div", { class: "jeu-entete" }, el("h2", { text: "❓ Quiz" }), el("span", { class: "vide", text: `${b.questions.length} question(s)` })),
+      el("div", { class: "jeu-entete" }, el("h2", { text: "❓ Quiz" })),
       zone, versionImprimee("Quiz", b.questions.map(q => [q.question + (q.choix ? " (" + q.choix.join(" / ") + ")" : ""), q.reponse])));
     let ordre, i, score, erreurs;
 
@@ -999,7 +1021,17 @@
           el("button", { type: "button", class: "btn mal", text: "✗ Raté", onclick: () => suivant(false, q) }));
         oui.focus();
       }
-      zone.replaceChildren(el("div", { class: "jeu-carte" }, corps, retour, actions));
+      const carteQ = el("div", { class: "jeu-carte q-entre", tabindex: "-1" }, corps, retour, actions,
+        q.choix ? el("p", { class: "aide", text: `Touches A–${String.fromCharCode(64 + q.choix.length)} ou 1–${q.choix.length} pour répondre · Entrée pour continuer` }) : null);
+      carteQ.addEventListener("keydown", e => {
+        if (e.ctrlKey || e.metaKey || e.altKey || !q.choix) return;
+        const t = e.key.toLowerCase();
+        const k = /^[1-9]$/.test(t) ? Number(t) - 1 : /^[a-i]$/.test(t) ? t.charCodeAt(0) - 97 : -1;
+        const btns = carteQ.querySelectorAll(".choix-btn");
+        if (k >= 0 && k < btns.length && !btns[k].disabled) { e.preventDefault(); btns[k].click(); }
+      });
+      zone.replaceChildren(carteQ);
+      carteQ.focus({ preventScroll: true });
     }
 
     function fin() {
@@ -1010,7 +1042,7 @@
       const msg = pct === 100 ? "Parfait, rien à redire 🏆" : pct >= 75 ? "Très bien, presque tout bon 💪" : pct >= 50 ? "Pas mal, encore un petit effort 👍" : "À retravailler, tu vas y arriver 📚";
       const anneau = el("div", { class: "anneau", role: "img", "aria-label": `Score ${score} sur ${ordre.length}` }, el("span", { text: `${score}/${ordre.length}` }));
       anneau.style.setProperty("--p", String(pct));
-      zone.replaceChildren(el("div", { class: "jeu-carte fin" }, anneau, el("p", { class: "question", text: msg }),
+      zone.replaceChildren(el("div", { class: "jeu-carte fin" }, pct >= 75 ? confettis(36) : null, anneau, el("p", { class: "question", text: msg }),
         record ? el("p", { class: "vide", text: `🏆 Ton meilleur score : ${record.meilleur} %` }) : null,
         el("div", { class: "jeu-actions" },
           erreurs.length ? el("button", { type: "button", class: "btn", text: `Revoir mes ${erreurs.length} erreur(s)`, onclick: () => demarrer(erreurs.slice()) }) : null,
@@ -1018,7 +1050,10 @@
     }
 
     const accueil = () => zone.replaceChildren(el("div", { class: "jeu-carte depart" },
-      el("p", { class: "question", text: "Prêt à tester tes connaissances ?" }),
+      departJeu("❓", "Prêt à tester tes connaissances ?", [
+        `${b.questions.length} question${b.questions.length > 1 ? "s" : ""}`,
+        `≈ ${Math.max(1, Math.round(b.questions.length * 0.4))} min`,
+        fiche && scoreDe(fiche.id) ? `🏆 Record : ${scoreDe(fiche.id).meilleur} %` : null]),
       el("div", { class: "jeu-actions" },
         el("button", { type: "button", class: "btn", text: "Commencer", onclick: () => demarrer(b.questions.slice()) }),
         el("button", { type: "button", class: "btn secondaire", text: "Ordre mélangé", onclick: () => demarrer(melanger(b.questions)) }))));
@@ -1034,7 +1069,7 @@
   function rendreFlashcards(b, fiche) {
     const zone = el("div", { class: "flash-zone" });
     const racine = el("section", { class: "flashcards" },
-      el("div", { class: "jeu-entete" }, el("h2", { text: "🃏 " + (b.titre || "Flashcards") }), el("span", { class: "vide", text: `${b.cartes.length} carte(s)` })),
+      el("div", { class: "jeu-entete" }, el("h2", { text: "🃏 " + (b.titre || "Flashcards") })),
       zone, versionImprimee(b.titre || "Flashcards", b.cartes.map(k => [k.recto, k.verso])));
     let paquet, i, sues, revoir;
 
@@ -1048,18 +1083,26 @@
           el("span", { class: "face recto" }, el("small", { text: "Question" }), el("span", { class: "face-texte" }, inline(k.recto))),
           el("span", { class: "face verso" }, el("small", { text: "Réponse" }), el("span", { class: "face-texte" }, inline(k.verso)))));
       const retourner = () => carteEl.setAttribute("aria-pressed", String(carteEl.getAttribute("aria-pressed") !== "true"));
+      const reste = paquet.length - i - 1;
+      const pile = el("div", { class: "pile-fc" + (reste >= 2 ? " pile-3" : reste === 1 ? " pile-2" : "") }, carteEl);
       carteEl.addEventListener("click", retourner);
+      let parti = false;
       const noter = su => {
+        if (parti) return;
+        parti = true;
         if (fiche && window.crypto && crypto.subtle) cleCarte(fiche.id, k.recto).then(c => noterCarte(c, su)).catch(() => {});
         noterActivite();
         if (su) sues++; else revoir.push(k);
-        i++; montrer();
+        i++;
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches) return montrer();
+        pile.classList.add(su ? "sort-droite" : "sort-gauche");
+        setTimeout(montrer, 260);
       };
       const p = el("div", { class: "progression", role: "progressbar", "aria-label": "Progression", "aria-valuemin": "0", "aria-valuemax": String(paquet.length), "aria-valuenow": String(i) });
       const r = el("span", { class: "rempli" }); r.style.width = (100 * i / paquet.length) + "%"; p.append(r);
       const cont = el("div", { class: "jeu-carte", tabindex: "-1" },
         el("div", { class: "jeu-info" }, el("span", { text: `Carte ${i + 1} / ${paquet.length}` }), el("span", { text: `✓ ${sues} · ↺ ${revoir.length}` })),
-        p, carteEl,
+        p, pile,
         el("div", { class: "jeu-actions" },
           el("button", { type: "button", class: "btn mal", text: "↺ À revoir", onclick: () => noter(false) }),
           el("button", { type: "button", class: "btn bien", text: "✓ Je savais", onclick: () => noter(true) })),
@@ -1077,7 +1120,7 @@
       if (fiche && paquet.length === b.cartes.length) noterScore(fiche.id, sues, paquet.length);
       const anneau = el("div", { class: "anneau", role: "img", "aria-label": `${sues} sur ${paquet.length} sues` }, el("span", { text: `${sues}/${paquet.length}` }));
       anneau.style.setProperty("--p", String(pct));
-      zone.replaceChildren(el("div", { class: "jeu-carte fin" }, anneau,
+      zone.replaceChildren(el("div", { class: "jeu-carte fin" }, pct >= 75 ? confettis(36) : null, anneau,
         el("p", { class: "question", text: revoir.length ? `${revoir.length} carte(s) à revoir` : "Tout est su, bravo 🎉" }),
         el("div", { class: "jeu-actions" },
           revoir.length ? el("button", { type: "button", class: "btn", text: "Revoir celles-là", onclick: () => demarrer(melanger(revoir)) }) : null,
@@ -1085,7 +1128,10 @@
     }
 
     zone.replaceChildren(el("div", { class: "jeu-carte depart" },
-      el("p", { class: "question", text: "Retourne chaque carte, puis dis si tu savais." }),
+      departJeu("🃏", "Retourne chaque carte, puis dis si tu savais.", [
+        `${b.cartes.length} carte${b.cartes.length > 1 ? "s" : ""}`,
+        `≈ ${Math.max(1, Math.round(b.cartes.length * 0.25))} min`,
+        fiche && scoreDe(fiche.id) ? `🏆 Record : ${scoreDe(fiche.id).meilleur} %` : null]),
       el("div", { class: "jeu-actions" },
         el("button", { type: "button", class: "btn", text: "Commencer", onclick: () => demarrer(b.cartes.slice()) }),
         el("button", { type: "button", class: "btn secondaire", text: "Mélanger", onclick: () => demarrer(melanger(b.cartes)) }))));
@@ -1106,6 +1152,7 @@
     const noeuds = [];
     const creer = (n, prof, hue, parent) => {
       const d = el("div", { class: `mm-noeud niv${Math.min(prof, 3)}` }, inline(n.texte));
+      d.style.setProperty("--prof", String(prof));
       if (hue !== null) d.style.setProperty("--h", String(hue));
       plan.append(d);
       const o = { n, d, prof, hue, parent, enfants: [] };
@@ -1116,8 +1163,20 @@
     const racineN = creer(b.racine, 0, null, null);
 
     const texte = n => el("li", {}, inline(n.texte), n.enfants.length ? el("ul", {}, n.enfants.map(texte)) : null);
+    const plein = el("button", { type: "button", class: "btn secondaire petit", text: "⛶ Plein écran" });
+    plein.hidden = !scene.requestFullscreen;
+    plein.addEventListener("click", () => {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else scene.requestFullscreen().catch(() => {});
+    });
+    scene.addEventListener("fullscreenchange", () => {
+      plein.textContent = document.fullscreenElement === scene ? "✕ Quitter" : "⛶ Plein écran";
+      disposer();
+    });
+    const nbN = (function compte(n) { return 1 + n.enfants.reduce((t, e) => t + compte(e), 0); })(b.racine);
     const section = el("section", { class: "carte-mentale" },
-      el("div", { class: "jeu-entete" }, el("h2", { text: "🧠 " + (b.titre || "Carte mentale") })),
+      el("div", { class: "jeu-entete" }, el("h2", { text: "🧠 " + (b.titre || "Carte mentale") }),
+        el("div", { class: "mm-outils" }, el("span", { class: "vide", text: `${nbN} idées` }), plein)),
       scene,
       el("details", { class: "mm-texte" }, el("summary", { text: "Version texte" }), el("ul", {}, texte(b.racine))));
 
@@ -1172,13 +1231,21 @@
         const path = document.createElementNS(SVGNS, "path");
         path.setAttribute("d", `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`);
         path.setAttribute("class", "mm-lien niv" + Math.min(o.prof, 3));
+        path.setAttribute("pathLength", "1");
+        path.style.setProperty("--prof", String(o.prof));
         path.style.setProperty("--h", String(o.hue));
         return path;
       }));
-      const dispo = scene.clientWidth;
-      const echelle = W > dispo ? Math.max(0.6, dispo / W) : 1;
-      plan.style.transform = echelle < 1 ? `scale(${echelle})` : "";
-      scene.style.height = (HT * echelle) + "px";
+      const pleinEcran = document.fullscreenElement === scene;
+      const dispo = scene.clientWidth - (pleinEcran ? 48 : 0);
+      let echelle = W > dispo ? Math.max(0.6, dispo / W) : 1;
+      if (pleinEcran) echelle = Math.min(dispo / W, (scene.clientHeight - 48) / HT, 1.6);
+      plan.style.transform = echelle !== 1 ? `scale(${echelle})` : "";
+      scene.style.height = pleinEcran ? "" : (HT * echelle) + "px";
+      if (!scene.classList.contains("mm-pret")) {
+        requestAnimationFrame(() => scene.classList.add("mm-pret"));
+        setTimeout(() => scene.classList.add("mm-fini"), 2200); // les redispositions suivantes ne rejouent pas l'animation
+      }
       scene.classList.toggle("defile", W * echelle > dispo + 1);
     }
     const observer = new ResizeObserver(() => disposer());
@@ -1200,7 +1267,17 @@
       case "tableau": return el("div", { class: "table-wrap" }, el("table", {},
         el("thead", {}, el("tr", {}, b.entetes.map(h => el("th", { scope: "col" }, inline(h))))),
         el("tbody", {}, b.lignes.map(l => el("tr", {}, l.map(c => el("td", {}, inline(c))))))));
-      case "code": return el("pre", {}, el("code", { "data-lang": b.langage || null, text: b.texte }));
+      case "code": {
+        const btn = el("button", { type: "button", class: "code-copier", text: "Copier" });
+        btn.addEventListener("click", async () => {
+          try { await navigator.clipboard.writeText(b.texte); btn.textContent = "Copié ✓"; } catch (_) { btn.textContent = "Échec"; }
+          setTimeout(() => { btn.textContent = "Copier"; }, 1600);
+        });
+        return el("div", { class: "code-bloc" },
+          el("div", { class: "code-tete" }, el("span", { class: "code-points", "aria-hidden": "true" }, el("i"), el("i"), el("i")),
+            el("span", { class: "code-lang", text: b.langage || "code" }), btn),
+          el("pre", {}, el("code", { "data-lang": b.langage || null, text: b.texte })));
+      }
       case "image": return el("figure", {},
         el("img", { src: `api/medias/${encodeURIComponent(fiche.id)}/${encodeURIComponent(b.fichier)}`, alt: b.alt, loading: "lazy" }),
         b.legende ? el("figcaption", { text: b.legende }) : null);
@@ -1256,41 +1333,126 @@
     noterLecture(f.id);
     const liste = await fiches().catch(() => []);
     const contenu = contenuFiche(f);
-    const copier = el("button", { type: "button", class: "btn secondaire", text: "Copier le lien" });
-    copier.addEventListener("click", async () => {
-      const url = location.href.split("?")[0].split("#")[0] + "#/fiche/" + encodeURIComponent(f.id);
-      try { await navigator.clipboard.writeText(url); copier.textContent = "Lien copié ✓"; }
-      catch (_) { copier.textContent = url; }
-    });
     const g = f.genre || "fiche";
     const lienM = "#/?m=" + encodeURIComponent(f.matiere);
-    vider(el("article", { class: "fiche" },
-      colorer(el("header", { class: "fiche-entete" },
-        el("div", { class: "fil" }, el("a", { href: "#/", text: "Fiches" }), " › ", el("a", { href: lienM, text: f.matiere }),
-          f.prof ? [" › ", el("a", { href: lienM + "&p=" + encodeURIComponent(f.prof), text: f.prof })] : null,
-          f.theme ? " › " + f.theme : null, f.chapitre ? " › " + f.chapitre : null),
+    const lienBloc = i => "#/fiche/" + encodeURIComponent(f.id) + "?b=" + i;
+
+    // outils : icône + libellé (le libellé se cache sur petit écran)
+    const outil = (icone, libelle, attrs) => el(attrs.href ? "a" : "button", Object.assign(attrs.href ? {} : { type: "button" },
+      { class: "outil", title: libelle, "aria-label": libelle }, attrs),
+      el("span", { class: "outil-ic", "aria-hidden": "true", text: icone }), el("span", { class: "outil-txt", "aria-hidden": "true", text: libelle }));
+    const copier = outil("🔗", "Copier le lien", {});
+    copier.addEventListener("click", async () => {
+      const url = location.href.split("?")[0].split("#")[0] + "#/fiche/" + encodeURIComponent(f.id);
+      const txt = copier.querySelector(".outil-txt");
+      try { await navigator.clipboard.writeText(url); txt.textContent = "Lien copié ✓"; copier.classList.add("ok"); }
+      catch (_) { txt.textContent = url; }
+      setTimeout(() => { txt.textContent = "Copier le lien"; copier.classList.remove("ok"); }, 2000);
+    });
+    const etoile = outil("☆", "Ajouter aux favoris", {});
+    const majEtoile = () => {
+      const fav = favoris().has(f.id);
+      etoile.querySelector(".outil-ic").textContent = fav ? "⭐" : "☆";
+      etoile.querySelector(".outil-txt").textContent = fav ? "En favori" : "Favori";
+      etoile.setAttribute("aria-label", fav ? "Retirer des favoris" : "Ajouter aux favoris");
+      etoile.setAttribute("aria-pressed", String(fav));
+      etoile.classList.toggle("actif", fav);
+    };
+    etoile.addEventListener("click", () => { basculerFavori(f.id); majEtoile(); etoile.classList.remove("pop"); void etoile.offsetWidth; etoile.classList.add("pop"); });
+    majEtoile();
+
+    // infos rapides
+    const blocJeu = f.blocs.find(b => b.type === "quiz" || b.type === "flashcards");
+    const mots = contenu.reduce((t, n) => t + (n ? (n.textContent.match(/\S+/g) || []).length : 0), 0);
+    const record = scoreDe(f.id);
+    const infos = [
+      ["📅", "Mise à jour le " + dateFr(f.maj)],
+      f.auteur ? ["✍️", "par " + f.auteur] : null,
+      g === "fiche" ? ["⏱️", `${Math.max(1, Math.round(mots / 200))} min de lecture`] : null,
+      blocJeu && blocJeu.type === "quiz" ? ["❓", `${blocJeu.questions.length} questions`] : null,
+      blocJeu && blocJeu.type === "flashcards" ? ["🃏", `${blocJeu.cartes.length} cartes`] : null,
+      record && g !== "fiche" ? ["🏆", `Record : ${record.meilleur} %`] : null,
+    ].filter(Boolean);
+
+    // sommaire : seulement pour les fiches avec assez de titres
+    const titres = f.blocs.map((b, i) => [b, i]).filter(([b]) => b.type === "titre" && b.niveau !== 3);
+    let sommaire = null, liensSom = [];
+    // titres déjà numérotés par l'auteur (« 1. … », « 2 - … ») : on garde sa numérotation
+    const NUM = /^\s*(\d+)\s*[.)\-–:]\s+/;
+    const numAuteur = titres.length > 0 && titres.every(([b]) => NUM.test(b.texte));
+    if (g === "fiche" && titres.length >= 3) {
+      liensSom = titres.map(([b, i], k) => {
+        const m = numAuteur ? b.texte.match(NUM) : null;
+        const a = el("a", { href: lienBloc(i), "data-bloc": String(i) }, el("span", { class: "som-num", text: m ? m[1] : String(k + 1) }),
+          el("span", {}, inline(m ? b.texte.slice(m[0].length) : b.texte)));
+        a.addEventListener("click", ev => {
+          const cible = document.getElementById("b" + i);
+          if (!cible) return;
+          ev.preventDefault();
+          history.replaceState(null, "", lienBloc(i));
+          cible.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+          cible.classList.remove("cible"); void cible.offsetWidth; cible.classList.add("cible");
+        });
+        return a;
+      });
+      sommaire = el("nav", { class: "sommaire", "aria-label": "Sommaire de la fiche" },
+        el("details", { open: innerWidth >= 1180 ? true : null },
+          el("summary", {}, el("span", { text: "🧭 Sommaire" }), el("small", { class: "vide", text: `${titres.length} parties` })),
+          el("ol", {}, liensSom.map(a => el("li", {}, a)))));
+    }
+
+    const lecture = el("div", { class: "lecture", "aria-hidden": "true" }, el("span"));
+    const entete = colorer(el("header", { class: "fiche-entete" },
+      el("div", { class: "fe-icone", "aria-hidden": "true", text: ICONES_GENRE[g] }),
+      el("div", { class: "fe-corps" },
+        el("nav", { class: "fil", "aria-label": "Fil d'Ariane" }, el("a", { href: "#/", text: "Fiches" }), el("span", { class: "fil-sep", "aria-hidden": "true", text: "›" }),
+          el("a", { href: lienM, text: f.matiere }),
+          f.prof ? [el("span", { class: "fil-sep", "aria-hidden": "true", text: "›" }), el("a", { href: lienM + "&p=" + encodeURIComponent(f.prof), text: f.prof })] : null,
+          f.theme ? [el("span", { class: "fil-sep", "aria-hidden": "true", text: "›" }), el("span", { text: f.theme })] : null,
+          f.chapitre ? [el("span", { class: "fil-sep", "aria-hidden": "true", text: "›" }), el("span", { text: f.chapitre })] : null),
         el("span", { class: "genre-etiquette", text: ICONES_GENRE[g] + " " + NOMS_GENRE[g] }),
         el("h1", { text: f.titre }),
-        el("div", { class: "meta" }, `Mise à jour le ${dateFr(f.maj)}`, f.auteur ? ` · par ${f.auteur}` : "",
-          f.tags.slice(0, 6).map(t => el("a", { class: "tag", href: lienM + "&tag=" + encodeURIComponent(t), text: t })))), f.matiere),
-      el("div", { class: "outils" },
-        el("button", { type: "button", class: "btn secondaire", text: "Imprimer / PDF", onclick: () => window.print() }),
-        copier,
-        (() => {
-          const etoile = el("button", { type: "button", class: "btn secondaire", "aria-pressed": String(favoris().has(f.id)) });
-          const maj = () => { etoile.textContent = favoris().has(f.id) ? "⭐ En favori" : "☆ Ajouter aux favoris"; etoile.setAttribute("aria-pressed", String(favoris().has(f.id))); };
-          etoile.addEventListener("click", () => { basculerFavori(f.id); maj(); });
-          maj();
-          return etoile;
-        })(),
-        el("a", { class: "btn secondaire", href: "#/proposer?type=correction&fiche=" + encodeURIComponent(f.id), text: "⚑ Signaler une erreur" }),
-        moi && moi.role === "admin" ? el("a", { class: "btn secondaire", href: "#/admin/fiche/" + encodeURIComponent(f.id), text: "Modifier" }) : null),
-      contenu,
-      f.sources.length ? el("section", { class: "sources" }, el("strong", { text: "Sources" }),
-        el("ul", {}, f.sources.map(s => el("li", { text: s })))) : null,
+        el("ul", { class: "fe-infos" }, infos.map(([i, t]) => el("li", {}, el("span", { "aria-hidden": "true", text: i }), " " + t))),
+        f.tags.length ? el("div", { class: "fe-tags" }, f.tags.slice(0, 6).map(t => el("a", { class: "tag", href: lienM + "&tag=" + encodeURIComponent(t), text: "#" + t }))) : null)), f.matiere);
+
+    const outils = el("div", { class: "outils outils-fiche", role: "toolbar", "aria-label": "Actions sur la fiche" },
+      outil("🖨️", "Imprimer / PDF", { onclick: () => window.print() }),
+      copier, etoile,
+      outil("⚑", "Signaler une erreur", { href: "#/proposer?type=correction&fiche=" + encodeURIComponent(f.id) }),
+      moi && moi.role === "admin" ? outil("✎", "Modifier", { href: "#/admin/fiche/" + encodeURIComponent(f.id) }) : null);
+
+    const texte = el("div", { class: "fiche-texte" + (numAuteur ? " num-auteur" : "") }, contenu,
+      f.sources.length ? el("section", { class: "sources" }, el("strong", { text: "📚 Sources" }),
+        el("ul", {}, f.sources.map(s => el("li", { text: s })))) : null);
+    const article = el("article", { class: "fiche genre-" + g + (sommaire ? " avec-sommaire" : "") },
+      entete, outils,
+      sommaire ? el("div", { class: "fiche-grille" }, texte, sommaire) : texte,
       boutonsReactions(f),
       fichesLiees(f, liste),
-      sectionCommentaires(f)));
+      sectionCommentaires(f));
+    vider(g === "fiche" ? lecture : null, article);
+
+    // barre de lecture + partie en cours dans le sommaire
+    if (g === "fiche") {
+      const barre = lecture.firstChild;
+      let att = false;
+      const suivre = () => {
+        if (!lecture.isConnected) { removeEventListener("scroll", onScroll); removeEventListener("resize", onScroll); return; }
+        const r = article.getBoundingClientRect();
+        const total = Math.max(1, r.height - innerHeight * .6);
+        barre.style.transform = `scaleX(${Math.min(1, Math.max(0, -r.top / total))})`;
+        if (liensSom.length) {
+          let actif = liensSom[0];
+          for (const a of liensSom) { const c = document.getElementById("b" + a.dataset.bloc); if (c && c.getBoundingClientRect().top < 140) actif = a; }
+          liensSom.forEach(a => { a.classList.toggle("actif", a === actif); if (a === actif) a.setAttribute("aria-current", "location"); else a.removeAttribute("aria-current"); });
+        }
+        att = false;
+      };
+      const onScroll = () => { if (!att) { att = true; requestAnimationFrame(suivre); } };
+      addEventListener("scroll", onScroll, { passive: true });
+      addEventListener("resize", onScroll, { passive: true });
+      requestAnimationFrame(suivre);
+    }
     if (bloc !== null) {
       const cible = document.getElementById("b" + bloc);
       if (cible) {
@@ -1757,8 +1919,8 @@
         el("div", { class: "liees-liste" }, memeChap.sort((a, b) => (a.genre || "").localeCompare(b.genre || "")).map(x =>
           colorer(el("a", { class: "liee", href: "#/fiche/" + encodeURIComponent(x.id) }, el("span", { "aria-hidden": "true", text: ICONES_GENRE[x.genre || "fiche"] }), " ", NOMS_GENRE[x.genre || "fiche"]), x.matiere)))] : null,
       prec || suiv ? el("nav", { class: "chapitres", "aria-label": "Chapitres" },
-        prec ? el("a", { class: "chap prec", href: "#/fiche/" + encodeURIComponent(prec.id) }, el("small", { text: "← Chapitre précédent" }), el("span", { text: prec.titre })) : el("span"),
-        suiv ? el("a", { class: "chap suiv", href: "#/fiche/" + encodeURIComponent(suiv.id) }, el("small", { text: "Chapitre suivant →" }), el("span", { text: suiv.titre })) : null) : null);
+        prec ? el("a", { class: "chap prec", href: "#/fiche/" + encodeURIComponent(prec.id) }, el("small", { text: "Chapitre précédent" }), el("span", { text: prec.titre })) : el("span"),
+        suiv ? el("a", { class: "chap suiv", href: "#/fiche/" + encodeURIComponent(suiv.id) }, el("small", { text: "Chapitre suivant" }), el("span", { text: suiv.titre })) : null) : null);
   }
 
   // ---------- réactions
