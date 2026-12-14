@@ -13,6 +13,9 @@
   const btnTheme = document.getElementById("btn-theme");
   const lienAdmin = document.getElementById("lien-admin");
   const lienCompte = document.getElementById("lien-compte");
+  const menuCompte = document.getElementById("menu-compte");
+  const btnAvatar = document.getElementById("btn-avatar");
+  const menuListe = document.getElementById("menu-liste");
   let moi = null;
   let cacheFiches = null;
   // réglages du site (nom, libellé des regroupements), lus sur /api/config
@@ -23,7 +26,8 @@
     const logo = document.querySelector(".logo");
     if (logo) {
       const [debut, ...reste] = CONFIG.nom.split(/\s+[-–—·]\s+/);
-      logo.replaceChildren(debut, ...(reste.length ? [" ", el("span", { text: reste.join(" ") })] : []));
+      logo.replaceChildren(el("span", { class: "logo-marque", "aria-hidden": "true" }), debut,
+        ...(reste.length ? [" ", el("span", { class: "logo-suite", text: reste.join(" ") })] : []));
     }
     const pied = document.getElementById("pied");
     if (pied) pied.replaceChildren("Propulsé par ", el("a", { href: "https://github.com/whykorp/boodle", target: "_blank", rel: "noopener", text: "Boodle" }), CONFIG.version ? " v" + CONFIG.version : "", " · libre et open source", el("br"),
@@ -96,6 +100,7 @@
   function appliquerTheme(t) {
     if (t === "auto") document.documentElement.removeAttribute("data-theme");
     else document.documentElement.setAttribute("data-theme", t);
+    btnTheme.textContent = { auto: "◐", clair: "☀️", sombre: "🌙" }[t] || "◐";
     btnTheme.title = "Thème : " + t;
     btnTheme.setAttribute("aria-label", "Thème : " + t + " (cliquer pour changer)");
   }
@@ -144,6 +149,7 @@
     btnDeco.hidden = false;
     lienCompte.hidden = false;
     lienAdmin.hidden = moi.role !== "admin";
+    majMenuCompte();
     try {
       if (parts[0] === "fiche" && parts[1]) await pageFiche(parts[1], params.get("b"));
       else if (parts[0] === "compte") pageCompte();
@@ -176,6 +182,7 @@
     btnDeco.hidden = true;
     lienAdmin.hidden = true;
     lienCompte.hidden = true;
+    majMenuCompte();
     titrer("Connexion");
     const msg = el("p", { class: "erreur", role: "alert" });
     const user = el("input", { id: "u", name: "username", autocomplete: "username", required: true, autocapitalize: "none" });
@@ -211,6 +218,7 @@
     btnDeco.hidden = true;
     lienAdmin.hidden = true;
     lienCompte.hidden = true;
+    majMenuCompte();
     titrer("Installation");
     const msg = el("p", { class: "erreur", role: "alert" });
     const champ = (id, label, attrs = {}, aide = null) => {
@@ -303,6 +311,48 @@
         el("button", { type: "button", class: "btn secondaire petit", text: "Imprimer", onclick: () => window.print() })) : null,
       el("p", { text: "Distribue-les en main propre : chacun pourra changer le sien dans « Mon compte »." }));
   }
+
+  // ---------- menu du compte (avatar en haut à droite)
+  function majMenuCompte() {
+    menuCompte.hidden = lienCompte.hidden;
+    if (moi && !menuCompte.hidden) {
+      const mots = (moi.nom || moi.username || "?").trim().split(/\s+/);
+      btnAvatar.textContent = ((mots[0] || "?")[0] + (mots.length > 1 ? mots[mots.length - 1][0] : "")).toUpperCase();
+      document.getElementById("menu-nom").textContent = moi.nom || moi.username;
+      document.getElementById("menu-role").textContent = moi.role === "admin" ? "Administrateur" : "Élève";
+    }
+    fermerMenu();
+  }
+  const itemsMenu = () => [...menuListe.querySelectorAll('[role="menuitem"]')].filter(n => !n.hidden);
+  function ouvrirMenu(focusPremier) {
+    menuListe.hidden = false;
+    btnAvatar.setAttribute("aria-expanded", "true");
+    if (focusPremier) itemsMenu()[0]?.focus();
+  }
+  function fermerMenu(rendreFocus) {
+    if (menuListe.hidden) return;
+    menuListe.hidden = true;
+    btnAvatar.setAttribute("aria-expanded", "false");
+    if (rendreFocus) btnAvatar.focus();
+  }
+  btnAvatar.addEventListener("click", ev => { ev.stopPropagation(); if (menuListe.hidden) ouvrirMenu(ev.detail === 0); else fermerMenu(); });
+  btnAvatar.addEventListener("keydown", ev => {
+    if (ev.key === "ArrowDown") { ev.preventDefault(); ouvrirMenu(true); }
+    else if (ev.key === "Escape" && !menuListe.hidden) { ev.preventDefault(); ev.stopPropagation(); fermerMenu(); }
+  });
+  menuListe.addEventListener("keydown", ev => {
+    const its = itemsMenu(), i = its.indexOf(document.activeElement);
+    if (ev.key === "Escape") { ev.preventDefault(); fermerMenu(true); }
+    else if (ev.key === "ArrowDown") { ev.preventDefault(); its[(i + 1) % its.length].focus(); }
+    else if (ev.key === "ArrowUp") { ev.preventDefault(); its[(i - 1 + its.length) % its.length].focus(); }
+    else if (ev.key === "Tab") fermerMenu();
+  });
+  menuListe.addEventListener("click", ev => { if (ev.target.closest('[role="menuitem"]')) fermerMenu(); });
+  document.addEventListener("click", ev => { if (!menuCompte.contains(ev.target)) fermerMenu(); });
+  window.addEventListener("hashchange", () => fermerMenu());
+  // la barre du haut se resserre et s'opacifie dès qu'on défile
+  const barreHaut = document.querySelector(".topbar");
+  addEventListener("scroll", () => barreHaut.classList.toggle("defile", scrollY > 8), { passive: true });
 
   btnDeco.addEventListener("click", async () => {
     try { await api("deconnexion", { method: "POST" }); } catch (_) { /* rien */ }
@@ -550,7 +600,7 @@
     const suite = document.getElementById("suite");
     if (!suite || ev.ctrlKey || Math.abs(ev.deltaY) < Math.abs(ev.deltaX)) return;
     if (document.body.classList.contains("recherche-active")) return;
-    const cible = suite.getBoundingClientRect().top + scrollY - 72;
+    const cible = suite.getBoundingClientRect().top + scrollY - 84;
     const vers = ev.deltaY > 0 && scrollY < cible - 10 ? cible : ev.deltaY < 0 && scrollY > 10 && scrollY <= cible + 10 ? 0 : null;
     if (vers === null) return;
     ev.preventDefault();
@@ -2703,7 +2753,7 @@
         await api("moi/supprimer", { method: "POST", body: JSON.stringify({ password: pw.value }) });
         moi = null; cacheFiches = null;
         vider(el("div", { class: "form" }, el("h1", { text: "Compte supprimé" }), el("p", { text: "Ton compte et tes données ont été supprimés. Merci d'avoir utilisé le site 👋" })));
-        btnDeco.hidden = true; lienCompte.hidden = true; lienAdmin.hidden = true; formQ.hidden = true;
+        btnDeco.hidden = true; lienCompte.hidden = true; lienAdmin.hidden = true; formQ.hidden = true; majMenuCompte();
       } catch (e) { msg.className = "erreur"; msg.textContent = e.message; }
     });
     return form;

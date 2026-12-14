@@ -17,16 +17,24 @@
 <body>
   <a class="skip" href="#contenu">Aller au contenu</a>
   <header class="topbar">
-    <a class="logo" href="#/">Boodle</a>
+    <a class="logo" href="#/"><span class="logo-marque" aria-hidden="true"></span>Boodle</a>
     <form class="search" id="form-recherche" role="search" hidden>
       <label for="q" class="sr">Rechercher</label>
       <input id="q" type="search" placeholder="Rechercher une notion, une définition…" autocomplete="off">
     </form>
     <div class="actions">
       <button type="button" id="btn-theme" class="icon" aria-label="Changer de thème" title="Thème">◐</button>
-      <a id="lien-admin" class="link" href="#/admin" hidden>Admin</a>
-      <a id="lien-compte" class="link" href="#/compte" hidden title="Mon compte" aria-label="Mon compte">Compte</a>
-      <button type="button" id="btn-deco" class="link" hidden>Déconnexion</button>
+      <div class="menu-compte" id="menu-compte" hidden>
+        <button type="button" class="avatar" id="btn-avatar" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-liste" aria-label="Mon compte">·</button>
+        <div class="menu-liste" id="menu-liste" role="menu" hidden>
+          <div class="menu-tete"><strong id="menu-nom"></strong><small id="menu-role"></small></div>
+          <a id="lien-compte" role="menuitem" href="#/compte" hidden><span aria-hidden="true">👤</span> Mon compte</a>
+          <a role="menuitem" href="#/progression"><span aria-hidden="true">📊</span> Ma progression</a>
+          <a role="menuitem" href="#/controles"><span aria-hidden="true">📅</span> Contrôles</a>
+          <a id="lien-admin" role="menuitem" href="#/admin" hidden><span aria-hidden="true">🛠️</span> Administration</a>
+          <button type="button" id="btn-deco" role="menuitem" hidden><span aria-hidden="true">↩</span> Déconnexion</button>
+        </div>
+      </div>
     </div>
   </header>
   <main id="contenu" tabindex="-1">
