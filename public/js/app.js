@@ -122,7 +122,13 @@
     location.hash = "#/connexion";
   }
 
+  // Barre de progression fine en haut de l'écran si une page met plus de 120 ms à arriver.
   async function rendre() {
+    const minuteur = setTimeout(() => document.body.classList.add("charge"), 120);
+    try { await rendrePage(); }
+    finally { clearTimeout(minuteur); document.body.classList.remove("charge"); }
+  }
+  async function rendrePage() {
     const { parts, params } = route();
     if (CONFIG.installation) return pageInstallation();
     if (parts[0] === "connexion") return pageConnexion();
