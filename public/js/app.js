@@ -156,6 +156,7 @@
       else if (parts[0] === "admin") await pageAdmin(parts[1] || "comptes", params);
       else if (parts[0] === "recherche") await pageRecherche(params.get("q") || "");
       else await pageAccueil(params);
+      animerPage();
       main.querySelectorAll('.onglets [aria-current="page"]').forEach(a => { const t = a.parentElement; t.scrollLeft = a.offsetLeft - t.offsetLeft - (t.clientWidth - a.offsetWidth) / 2; });
     } catch (e) {
       if (e.message !== "non connecté") vider(el("p", { class: "erreur", text: e.message }));
@@ -484,7 +485,25 @@
     const obs = new IntersectionObserver(entrees => entrees.forEach(e => {
       if (e.isIntersecting) { e.target.classList.add("vu"); obs.unobserve(e.target); }
     }), { rootMargin: "0px 0px -8% 0px" });
-    for (const n of conteneur.children) { n.classList.add("apparait"); obs.observe(n); }
+    let i = 0;
+    const cibles = conteneur instanceof Element ? [...conteneur.children] : [...conteneur];
+    for (const n of cibles) {
+      if (n.classList.contains("apparait")) continue;
+      const d = Math.min(i++, 6) * 45;
+      n.classList.add("apparait");
+      if (d) {
+        n.style.transitionDelay = d + "ms";
+        setTimeout(() => { n.style.transitionDelay = ""; }, d + 700); // ne retarde pas les effets de survol ensuite
+      }
+      obs.observe(n);
+    }
+  }
+  // Toutes les pages : les blocs arrivent en fondu (et ceux d'une fiche au fil de la lecture).
+  function animerPage() {
+    if (main.querySelector(".ecran-accueil")) return; // l'accueil gère déjà sa suite
+    reveler(main);
+    const fiche = main.querySelector("article.fiche");
+    if (fiche) reveler(fiche);
   }
 
   // Accueil : un cran de molette vers le bas depuis le bandeau amène directement à la suite,
@@ -720,8 +739,8 @@
     }
   };
   champQ.addEventListener("focus", () => {
-    if (!formQ.classList.contains("grande")) return;
     document.body.classList.add("recherche-active");
+    if (!formQ.classList.contains("grande")) return;
     // laisse de la place sous la barre pour les suggestions
     const r = formQ.getBoundingClientRect();
     if (r.top > innerHeight * 0.35 || r.top < 70) {
@@ -1892,12 +1911,22 @@
   }
   function carteControle(k) {
     const j = joursAvant(k.date);
-    return colorer(el("a", { class: "ctrl" + (j <= 7 ? " proche" : "") + (j < 0 ? " passe" : ""), href: "#/controle/" + k.id },
-      el("span", { class: "ctrl-emoji", "aria-hidden": "true", text: k.emoji || "📝" }),
-      el("span", { class: "ctrl-texte" },
-        el("strong", { class: "ctrl-quand", text: quand(k) }),
-        el("span", { class: "ctrl-nom", text: nomControle(k) }),
-        el("small", { text: [k.libelle ? k.matiere : "", dateLongue(k)].filter(Boolean).join(" · ") }))), k.matiere);
+    const nbF = (k.fiches || []).length;
+    const resume = sansMd(k.description || "").replace(/\s+/g, " ").trim();
+    // recto : quand et quoi ; verso (au survol) : ce qui tombe et les fiches à réviser
+    return colorer(el("a", { class: "ctrl retourne" + (j <= 7 ? " proche" : "") + (j < 0 ? " passe" : ""), href: "#/controle/" + k.id },
+      el("span", { class: "ret-in" },
+        el("span", { class: "cote c-recto" },
+          el("span", { class: "ctrl-emoji", "aria-hidden": "true", text: k.emoji || "📝" }),
+          el("span", { class: "ctrl-texte" },
+            el("strong", { class: "ctrl-quand", text: quand(k) }),
+            el("span", { class: "ctrl-nom", text: nomControle(k) }),
+            el("small", { text: [k.libelle ? k.matiere : "", dateLongue(k)].filter(Boolean).join(" · ") }))),
+        el("span", { class: "cote c-verso", "aria-hidden": "true" },
+          el("span", { class: "verso-lignes" },
+            el("span", { class: "ctrl-resume", text: resume ? (resume.length > 90 ? resume.slice(0, 88) + "…" : resume) : "Pas de consigne pour l'instant" }),
+            el("span", { text: nbF ? `📚 ${nbF} fiche${nbF > 1 ? "s" : ""} à réviser` : "Aucune fiche jointe" })),
+          el("span", { class: "verso-action", text: "Préparer →" })))), k.matiere);
   }
   function prochainsControles(r) {
     const a = (r.controles || []).filter(k => joursAvant(k.date) >= 0);

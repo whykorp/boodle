@@ -5,6 +5,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 ## [Non publié] - v2 (branche `beta`)
 
 ### Ajouté
+- **Effets sur toutes les pages** : les blocs arrivent en fondu au fil du défilement (y compris dans les fiches), la barre de recherche du haut est en verre et ressort en floutant la page quand on clique dedans, les cartes de contrôle se retournent (consignes + fiches à réviser), les cartes de résultats, chapitres et réactions se soulèvent au survol et s'enfoncent au clic, la bonne réponse d'un quiz rebondit et la mauvaise tremble, les flashcards se retournent avec un rebond.
 - **Cartes qui se retournent** au survol (ordinateur) : les tuiles de l'accueil montrent leurs détails (cartes à revoir / nouvelles et durée, date et fiches du contrôle, chapitre de la fiche à reprendre…), les cartes de fiches montrent leur chapitre, leurs étiquettes, si tu les as déjà ouvertes et ton meilleur score. Petits rebonds au survol et enfoncement au clic sur les boutons, onglets et puces. Tout est coupé si « réduire les animations » est activé.
 - **Auto-complétion de la recherche** : pendant la frappe, une liste propose les **définitions** (terme + début du texte) et les **fiches** correspondantes, plus « Chercher dans tous les cours ». Navigation au clavier (↑ ↓ Entrée Échap), raccourcis `/` et Ctrl+K pour aller dans le champ, accessible (combobox ARIA). Nouvelle route `/api/suggestions`.
 - `outils/dev.py` : lance Boodle en local en une commande (http://localhost:8080) pour tester une branche.
