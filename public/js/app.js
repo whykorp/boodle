@@ -352,7 +352,11 @@
   window.addEventListener("hashchange", () => fermerMenu());
   // la barre du haut se resserre et s'opacifie dès qu'on défile
   const barreHaut = document.querySelector(".topbar");
-  addEventListener("scroll", () => barreHaut.classList.toggle("defile", scrollY > 8), { passive: true });
+  // hystérésis : la barre change de taille, sans marge elle pourrait osciller autour du seuil
+  addEventListener("scroll", () => {
+    if (scrollY > 40) barreHaut.classList.add("defile");
+    else if (scrollY < 4) barreHaut.classList.remove("defile");
+  }, { passive: true });
 
   btnDeco.addEventListener("click", async () => {
     try { await api("deconnexion", { method: "POST" }); } catch (_) { /* rien */ }
@@ -367,7 +371,7 @@
     return cacheFiches;
   }
 
-  const NOMS_GENRE = { fiche: "Fiche", quiz: "Quiz", flashcards: "Flashcards", "carte-mentale": "Carte mentale" };
+  const NOMS_GENRE = { fiche: "Leçon", quiz: "Quiz", flashcards: "Flashcards", "carte-mentale": "Carte mentale" };
   const ICONES_GENRE = { fiche: "📄", quiz: "❓", flashcards: "🃏", "carte-mentale": "🧠" };
   const TEINTES = [212, 152, 28, 280, 350, 190, 48, 250, 120, 0];
 
@@ -391,6 +395,18 @@
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], "fr", { numeric: true }));
   }
 
+  // une leçon et ses enfants (quiz, flashcards, carte mentale, exercices…) rattachés par le champ « lecon »
+  const estLecon = f => !f.lecon;
+  function nomEnfant(x) {
+    const g = x.genre || "fiche";
+    if (g !== "fiche") return [ICONES_GENRE[g], NOMS_GENRE[g]];
+    return ["📝", /-exercices$/.test(x.id) ? "Exercices" : x.titre];
+  }
+  function enfantsDe(f, liste) {
+    const parId = new Map(liste.map(x => [x.id, x]));
+    return (f.enfants || []).map(id => parId.get(id)).filter(Boolean);
+  }
+
   function carte(f) {
     const g = f.genre || "fiche";
     const lue = local.lire("lues", {})[f.id], sc = scoreDe(f.id);
@@ -406,7 +422,9 @@
                 el("span", { class: "puce-genre", text: NOMS_GENRE[g] }),
                 f.prof ? el("span", { text: f.prof }) : null,
                 el("span", { class: "carte-date", title: "Mise à jour le " + dateFr(f.maj), text: depuisJour(f.maj) })),
-              sc ? el("span", { class: "record", text: `🏆 ${sc.meilleur} %` }) : null)),
+              sc ? el("span", { class: "record", text: `🏆 ${sc.meilleur} %` }) : null,
+              f.lecon || !(cacheFiches && (f.enfants || []).length) ? null : el("span", { class: "carte-activites", title: "Activités de la leçon" },
+                enfantsDe(f, cacheFiches).map(x => el("span", { class: "activite", title: nomEnfant(x)[1], text: nomEnfant(x)[0] }))))),
           el("span", { class: "cote c-verso", "aria-hidden": "true" },
             el("span", { class: "verso-titre", text: f.chapitre || f.theme || f.matiere || NOMS_GENRE[g] }),
             (f.tags || []).length ? el("span", { class: "verso-tags" }, f.tags.slice(0, 4).map(t => el("span", { class: "tag", text: t }))) : null,
@@ -433,7 +451,9 @@
     const p = params.get("p") || "";
     const genre = params.get("genre") || "";
     const tag = params.get("tag") || "";
-    const liste = await fiches();
+    const tout = await fiches();
+    const liste = tout.filter(estLecon); // on ne montre que les leçons ; leurs activités sont dans la leçon
+    const aActivite = (f, g) => !g || enfantsDe(f, tout).some(x => (x.genre || "fiche") === g);
     const lien = o => {
       const v = { vue: vue === "bloc" ? "bloc" : "", m, p, genre, tag, ...o };
       return "#/?" + new URLSearchParams(Object.entries(v).filter(([, x]) => x)).toString();
@@ -455,11 +475,11 @@
       if (p) dansM = dansM.filter(f => f.prof === p);
     }
 
-    const compteG = g => dansM.filter(f => (f.genre || "fiche") === g).length;
-    const genres = el("div", { class: "seg", role: "group", "aria-label": "Type" },
-      [["", "Tout"], ...Object.entries(NOMS_GENRE)].filter(([g]) => !g || compteG(g))
-        .map(([g, n]) => el("button", { type: "button", "aria-pressed": String(g === genre), onclick: () => { location.hash = lien({ genre: g }); } },
-          g ? ICONES_GENRE[g] + " " : "", n)));
+    const compteG = g => dansM.filter(f => aActivite(f, g)).length;
+    const genres = el("div", { class: "seg", role: "group", "aria-label": "Leçons avec" },
+      [["", "Toutes les leçons"], ...Object.entries(NOMS_GENRE).filter(([g]) => g !== "fiche")].filter(([g]) => !g || compteG(g))
+        .map(([g, n]) => el("button", { type: "button", "aria-pressed": String(g === genre), title: g ? `Leçons avec ${n.toLowerCase()}` : null, onclick: () => { location.hash = lien({ genre: g }); } },
+          g ? ICONES_GENRE[g] + " " : "", g ? "Avec " + n.toLowerCase() : n)));
 
     const tagsDispo = [...new Set(dansM.flatMap(f => f.tags))].sort((a, b) => a.localeCompare(b, "fr"));
     const filtreTags = tagsDispo.length ? el("details", { class: "filtre-tags", open: tag ? true : null },
@@ -467,13 +487,13 @@
       el("div", { class: "tags" }, tagsDispo.map(t =>
         el("a", { class: "tag", href: lien({ tag: t === tag ? "" : t }), "aria-current": t === tag ? "true" : null, text: t })))) : null;
 
-    const filtrees = dansM.filter(f => (!genre || (f.genre || "fiche") === genre) && (!tag || f.tags.includes(tag)));
+    const filtrees = dansM.filter(f => aActivite(f, genre) && (!tag || f.tags.includes(tag)));
     const sections = [];
     if (!filtrees.length) sections.push(el("p", { class: "vide", text: "Aucune fiche ici pour l'instant." }));
     else if (!m) {
       if (!genre && !tag) {
         const favs = favoris();
-        const mesFavs = liste.filter(f => favs.has(f.id));
+        const mesFavs = tout.filter(f => favs.has(f.id));
         if (mesFavs.length) sections.push(el("section", { class: "groupe" }, el("h2", { text: "⭐ Mes favoris" }), el("ul", { class: "cartes" }, mesFavs.map(carte))));
         const limite = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
         const nouv = liste.filter(f => f.maj >= limite).sort((a, b) => b.maj.localeCompare(a.maj)).slice(0, 6);
@@ -487,9 +507,14 @@
           fs.length > 6 ? el("a", { class: "voir-tout", href: lien({ m: k }), text: `Voir les ${fs.length} →` }) : null), k));
       }
     } else {
-      const parChap = fs => grouper(fs, "chapitre").map(([chap, gs]) => el("section", { class: "groupe" },
-        el("h3", { text: chap === "Autre" ? "Divers" : chap }),
-        el("ul", { class: "cartes" }, gs.sort(parChapitre).map(carte))));
+      const parChap = fs => {
+        const chaps = grouper(fs, "chapitre");
+        // une leçon par chapitre (le cas normal) : une seule grille, pas de titre par chapitre
+        if (chaps.every(([, gs]) => gs.length === 1)) return [el("ul", { class: "cartes" }, fs.slice().sort(parChapitre).map(carte))];
+        return chaps.map(([chap, gs]) => el("section", { class: "groupe" },
+          el("h3", { text: chap === "Autre" ? "Divers" : chap }),
+          el("ul", { class: "cartes" }, gs.sort(parChapitre).map(carte))));
+      };
       if (filtrees.some(f => f.theme)) {
         // thèmes / catégories : sections repliables, état retenu dans le navigateur
         const replies = new Set(local.lire("themes-replies", []));
@@ -1336,6 +1361,17 @@
     const g = f.genre || "fiche";
     const lienM = "#/?m=" + encodeURIComponent(f.matiere);
     const lienBloc = i => "#/fiche/" + encodeURIComponent(f.id) + "?b=" + i;
+    // la leçon et ses activités : onglets communs à toute la famille
+    const lecon = f.lecon ? liste.find(x => x.id === f.lecon) : f;
+    const famille = lecon ? [lecon, ...enfantsDe(lecon, liste)] : [f];
+    const ongletsLecon = famille.length > 1 ? el("nav", { class: "onglets-lecon", "aria-label": "Leçon et activités" },
+      famille.map((x, k) => {
+        const [ic, nom] = k === 0 ? ["📖", "Leçon"] : nomEnfant(x);
+        const sc = k ? scoreDe(x.id) : null;
+        return el("a", { href: "#/fiche/" + encodeURIComponent(x.id), class: "ol-onglet", "aria-current": x.id === f.id ? "page" : null },
+          el("span", { class: "ol-ic", "aria-hidden": "true", text: ic }), el("span", { text: nom }),
+          sc ? el("span", { class: "ol-score", text: sc.meilleur + " %" }) : null);
+      })) : null;
 
     // outils : icône + libellé (le libellé se cache sur petit écran)
     const outil = (icone, libelle, attrs) => el(attrs.href ? "a" : "button", Object.assign(attrs.href ? {} : { type: "button" },
@@ -1409,7 +1445,8 @@
           el("a", { href: lienM, text: f.matiere }),
           f.prof ? [el("span", { class: "fil-sep", "aria-hidden": "true", text: "›" }), el("a", { href: lienM + "&p=" + encodeURIComponent(f.prof), text: f.prof })] : null,
           f.theme ? [el("span", { class: "fil-sep", "aria-hidden": "true", text: "›" }), el("span", { text: f.theme })] : null,
-          f.chapitre ? [el("span", { class: "fil-sep", "aria-hidden": "true", text: "›" }), el("span", { text: f.chapitre })] : null),
+          f.chapitre && !(f.lecon && lecon) ? [el("span", { class: "fil-sep", "aria-hidden": "true", text: "›" }), el("span", { text: f.chapitre })] : null,
+          f.lecon && lecon ? [el("span", { class: "fil-sep", "aria-hidden": "true", text: "›" }), el("a", { href: "#/fiche/" + encodeURIComponent(lecon.id), text: lecon.titre })] : null),
         el("span", { class: "genre-etiquette", text: ICONES_GENRE[g] + " " + NOMS_GENRE[g] }),
         el("h1", { text: f.titre }),
         el("ul", { class: "fe-infos" }, infos.map(([i, t]) => el("li", {}, el("span", { "aria-hidden": "true", text: i }), " " + t))),
@@ -1425,7 +1462,7 @@
       f.sources.length ? el("section", { class: "sources" }, el("strong", { text: "📚 Sources" }),
         el("ul", {}, f.sources.map(s => el("li", { text: s })))) : null);
     const article = el("article", { class: "fiche genre-" + g + (sommaire ? " avec-sommaire" : "") },
-      entete, outils,
+      entete, ongletsLecon, outils,
       sommaire ? el("div", { class: "fiche-grille" }, texte, sommaire) : texte,
       boutonsReactions(f),
       fichesLiees(f, liste),
@@ -1906,8 +1943,8 @@
 
   // ---------- fiches liées
   function fichesLiees(f, liste) {
-    const memeChap = liste.filter(x => x.id !== f.id && x.matiere === f.matiere && x.prof === f.prof && x.chapitre && x.chapitre === f.chapitre);
-    const fichesM = liste.filter(x => x.matiere === f.matiere && x.prof === f.prof && (x.genre || "fiche") === "fiche").sort(parChapitre);
+    const memeChap = [];
+    const fichesM = liste.filter(x => x.matiere === f.matiere && x.prof === f.prof && estLecon(x)).sort(parChapitre);
     const chapitres = [...new Set(fichesM.map(x => x.chapitre))];
     const idx = chapitres.indexOf(f.chapitre);
     const prem = c => fichesM.find(x => x.chapitre === c);
@@ -2801,6 +2838,18 @@
       champ("Titre", f.titre, v => { f.titre = v; change(); }, { large: true }),
       champ("Identifiant (url)", f.id, v => { f.id = v; change(); }, { aide: "matiere-prof-chapitre" }),
       champ("Type", f.genre || "fiche", v => { f.genre = v; change(); }, { choix: Object.entries(NOMS_GENRE) }),
+      (() => {
+        // rattacher un quiz, des flashcards… à leur leçon
+        const c = champ("Leçon parente", f.lecon || "", v => { if (v) f.lecon = v; else delete f.lecon; change(); },
+          { choix: [["", "Aucune : c'est une leçon"]], note: "Pour un quiz, des flashcards, une carte mentale ou des exercices : la leçon à laquelle ils appartiennent." });
+        const sel = c.querySelector("select");
+        fiches().then(l => {
+          sel.append(...l.filter(x => estLecon(x) && x.id !== f.id).sort((a, b) => (a.matiere + a.titre).localeCompare(b.matiere + b.titre, "fr"))
+            .map(x => el("option", { value: x.id, text: `${x.matiere} · ${x.titre}` })));
+          sel.value = f.lecon || "";
+        }).catch(() => {});
+        return c;
+      })(),
       champ("Matière", f.matiere, v => { f.matiere = v; change(); }),
       champ("Prof", f.prof, v => { f.prof = v; change(); }),
       champ("Thème ou catégorie (facultatif)", f.theme || "", v => { f.theme = v; change(); }, { aide: "regroupe plusieurs chapitres, ex. « Thème 1 - L'entreprise »" }),

@@ -9,7 +9,8 @@ Une fiche = un dossier `fiches/<matiere>/<id>/` avec `fiche.json` et ses images 
 {
   "id": "reseau-dupont-arp",              // minuscules, chiffres, tirets ; unique
   "titre": "Protocole ARP",
-  "genre": "fiche",                        // fiche | quiz | flashcards | carte-mentale (filtre sur l'accueil)
+  "genre": "fiche",                        // fiche (= leçon) | quiz | flashcards | carte-mentale
+  "lecon": "",                             // facultatif : id de la leçon parente (pour un quiz, des flashcards, une carte, des exercices)
   "matiere": "Réseau",                     // une matière = un onglet sur l'accueil
   "prof": "Dupont",                        // "" si pas de prof
   "theme": "Thème 2 - Les protocoles",     // facultatif : regroupe des chapitres (section repliable)
@@ -50,7 +51,10 @@ Quand une matière range ses chapitres dans des thèmes, des parties ou des cat�
 
 ## Genres
 - Une **fiche de révision** classique : `"genre": "fiche"`, avec si possible un bloc `quiz` à la fin.
-- Un **quiz**, des **flashcards** ou une **carte mentale** publiés à part : une fiche dédiée avec le `genre` correspondant (`quiz`, `flashcards`, `carte-mentale`) et un `id` qui finit par `-quiz`, `-flashcards` ou `-carte` (ex. `reseau-dupont-arp-quiz`). Même `matiere`/`prof`/`theme`/`chapitre` que la fiche du chapitre.
+- Un **quiz**, des **flashcards**, une **carte mentale** ou des **exercices** publiés à part : ce sont les **activités d'une leçon**. Une fiche dédiée avec le `genre` correspondant (`quiz`, `flashcards`, `carte-mentale`, ou `fiche` pour des exercices) et `"lecon": "<id de la leçon>"`. Même `matiere`/`prof`/`theme`/`chapitre` que la leçon.
+  - Sur le site, seules les **leçons** apparaissent dans les listes ; leurs activités sont dans des onglets en haut de la leçon (📖 Leçon · ❓ Quiz · 🃏 Flashcards · 🧠 Carte mentale · 📝 Exercices).
+  - Sans `lecon`, un `id` qui finit par `-quiz`, `-flashcards`, `-carte` ou `-exercices` est rattaché automatiquement à la leçon `<id sans le suffixe>` si elle existe (ex. `reseau-dupont-arp-quiz` → `reseau-dupont-arp`). Un seul niveau : une activité ne peut pas avoir d'activités.
+  - Une activité sans leçon (ex. des flashcards qui couvrent toute une matière) reste affichée seule, comme une leçon.
 - Exemple de carte mentale :
 ```json
 {"type": "carte_mentale", "titre": "ARP", "racine": {"texte": "ARP", "enfants": [

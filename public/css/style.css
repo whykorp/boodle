@@ -1320,3 +1320,18 @@ main:has(.fiche.avec-sommaire) { max-width: 1240px; }
   .mm-scene .mm-noeud { opacity: 1 !important; animation: none !important; }
 }
 .fiche-texte.num-auteur > .bloc > h2::before { content: none; }
+
+/* ===== v2 : leçon + activités ===== */
+.onglets-lecon { display: flex; gap: .35rem; margin: .9rem 0 0; padding: .3rem; border-radius: 16px; overflow-x: auto; max-width: 100%; width: max-content;
+  background: color-mix(in srgb, var(--surface) 75%, transparent); border: 1px solid var(--border); box-shadow: var(--ombre); }
+.ol-onglet { display: inline-flex; align-items: center; gap: .45rem; padding: .5rem .95rem; border-radius: 12px; white-space: nowrap; text-decoration: none;
+  color: var(--muted); font-weight: 650; transition: background-color .15s, color .15s, transform .2s cubic-bezier(.3, 1.6, .5, 1); }
+.ol-onglet:hover { color: var(--text); background: var(--surface-2); transform: translateY(-1px); }
+.ol-onglet[aria-current="page"] { color: var(--accent-text); background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent); }
+.ol-ic { font-size: 1.05rem; }
+.ol-score { font-size: .72rem; font-weight: 800; padding: .05rem .4rem; border-radius: 999px; background: color-mix(in srgb, var(--bien) 20%, transparent); color: var(--bien); }
+.ol-onglet[aria-current="page"] .ol-score { background: rgba(255, 255, 255, .25); color: inherit; }
+.onglets-lecon + .outils-fiche { margin-top: .6rem; }
+.carte-activites { display: flex; gap: .25rem; margin-top: .35rem; }
+.carte-activites .activite { width: 1.6rem; height: 1.6rem; display: grid; place-items: center; font-size: .85rem; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); }
+@media (max-width: 560px) { .onglets-lecon { width: auto; } .ol-onglet { padding: .5rem .75rem; } }

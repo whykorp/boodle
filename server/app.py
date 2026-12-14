@@ -363,7 +363,10 @@ def valider_fiche(data, dossier):
          "maj": _s(data.get("maj"), "maj", 10),
          "auteur": _s(data.get("auteur", ""), "auteur", 80, vide=True),
          "sources": _liste_s(data.get("sources", []), "sources", 300),
-         "genre": data.get("genre", "fiche")}
+         "genre": data.get("genre", "fiche"),
+         "lecon": _s(data.get("lecon", ""), "lecon", 80, vide=True)}
+    if f["lecon"] and (not ID_RE.match(f["lecon"]) or f["lecon"] == fid):
+        raise FicheInvalide("lecon : id de la leçon parente (minuscules, chiffres et tirets)")
     if f["genre"] not in GENRES:
         raise FicheInvalide("genre : fiche, quiz, flashcards ou carte-mentale")
     if not re.match(r"^\d{4}-\d{2}-\d{2}$", f["maj"]):
@@ -399,6 +402,34 @@ def textes_bloc(b):
     if t == "definition":
         return b["terme"] + " : " + b["texte"]
     return (b.get("titre", "") + " " + b.get("texte", "")).strip()
+
+
+SUFFIXES_ENFANT = ("-quiz", "-flashcards", "-carte", "-exercices")
+
+
+def rattacher_lecons(fiches):
+    """Chaque fiche est soit une leçon, soit un enfant d'une leçon (quiz, flashcards, carte, exercices…).
+    Le lien vient du champ « lecon » ; sans lui, un id <lecon>-quiz / -flashcards / -carte / -exercices
+    est rattaché automatiquement si la leçon existe. Un seul niveau : la leçon d'un enfant ne peut pas
+    être elle-même un enfant."""
+    for f in fiches.values():
+        parent = f["lecon"]
+        if not parent:
+            for suf in SUFFIXES_ENFANT:
+                if f["id"].endswith(suf) and f["id"][: -len(suf)] in fiches:
+                    parent = f["id"][: -len(suf)]
+                    break
+        if parent and parent not in fiches:
+            log.warning("fiche %s : leçon %s introuvable, affichée comme leçon", f["id"], parent)
+            parent = ""
+        f["lecon"] = parent
+    for f in fiches.values():
+        if f["lecon"] and fiches[f["lecon"]]["lecon"]:
+            log.warning("fiche %s : %s est déjà un enfant, rattachée à sa leçon", f["id"], f["lecon"])
+            f["lecon"] = fiches[f["lecon"]]["lecon"]
+    for f in fiches.values():
+        f["enfants"] = sorted((g["id"] for g in fiches.values() if g["lecon"] == f["id"]),
+                              key=lambda i: (GENRES.index(fiches[i]["genre"]), fiches[i]["titre"]))
 
 
 class Catalogue:
@@ -451,6 +482,7 @@ class Catalogue:
                     "blocs": [(i, textes_bloc(b), normaliser(textes_bloc(b)))
                               for i, b in enumerate(f["blocs"])],
                 }
+            rattacher_lecons(fiches)
             ajouts = self._dates_ajout()
             for fid, d in dossiers.items():
                 cle = str((d / "fiche.json").relative_to(self.racine))
@@ -479,7 +511,7 @@ class Catalogue:
 
     def liste(self):
         self.rafraichir()
-        champs = ("id", "titre", "matiere", "prof", "theme", "chapitre", "bloc", "tags", "maj", "genre", "ajout")
+        champs = ("id", "titre", "matiere", "prof", "theme", "chapitre", "bloc", "tags", "maj", "genre", "ajout", "lecon", "enfants")
         return [{k: f[k] for k in champs} for f in self.fiches.values()]
 
     def get(self, fid):
@@ -820,6 +852,8 @@ def fiche_enregistrer(admin, data, nouvelle):
     if isinstance(fiche, dict):
         fiche["maj"] = time.strftime("%Y-%m-%d")
     propre, d = fiche_valider(fiche)
+    if not propre.get("lecon"):
+        propre.pop("lecon", None)
     texte = json.dumps(propre, ensure_ascii=False, indent=2) + "\n"
 
     def modifier():
