@@ -335,13 +335,24 @@
 
   function carte(f) {
     const g = f.genre || "fiche";
+    const lue = local.lire("lues", {})[f.id], sc = scoreDe(f.id);
+    // recto : titre ; verso (au survol) : où elle se range, ses étiquettes et où tu en es
     return colorer(el("li", { class: "carte" },
-      el("a", { href: "#/fiche/" + encodeURIComponent(f.id) },
-        el("span", { class: "carte-icone", "aria-hidden": "true", text: ICONES_GENRE[g] }),
-        el("span", { class: "carte-texte" },
-          el("strong", {}, favoris().has(f.id) ? "⭐ " : "", f.titre),
-          el("small", { text: [NOMS_GENRE[g], f.prof, "maj " + dateFr(f.maj)].filter(Boolean).join(" · ") }),
-          scoreDe(f.id) ? el("span", { class: "record", text: `🏆 ${scoreDe(f.id).meilleur} %` }) : null))), f.matiere);
+      el("a", { class: "retourne", href: "#/fiche/" + encodeURIComponent(f.id) },
+        el("span", { class: "ret-in" },
+          el("span", { class: "cote c-recto" },
+            el("span", { class: "carte-icone", "aria-hidden": "true", text: ICONES_GENRE[g] }),
+            el("span", { class: "carte-texte" },
+              el("strong", {}, favoris().has(f.id) ? "⭐ " : "", f.titre),
+              el("small", { text: [NOMS_GENRE[g], f.prof, "maj " + dateFr(f.maj)].filter(Boolean).join(" · ") }),
+              sc ? el("span", { class: "record", text: `🏆 ${sc.meilleur} %` }) : null)),
+          el("span", { class: "cote c-verso", "aria-hidden": "true" },
+            el("span", { class: "verso-titre", text: f.chapitre || f.theme || f.matiere || NOMS_GENRE[g] }),
+            (f.tags || []).length ? el("span", { class: "verso-tags" }, f.tags.slice(0, 4).map(t => el("span", { class: "tag", text: t }))) : null,
+            el("span", { class: "verso-lignes" },
+              el("span", { text: lue ? "✓ Ouverte le " + dateFr(lue) : "Pas encore ouverte" }),
+              sc ? el("span", { text: `Meilleur score : ${sc.meilleur} %` }) : null),
+            el("span", { class: "verso-action", text: lue ? "Revoir →" : "Découvrir →" }))))), f.matiere);
   }
 
   function ongletsBarre(label, items, actif, lien) {
@@ -497,45 +508,67 @@
   function heroAccueil(liste, regl, fenteRecherche) {
     const s = serie();
     const nbRatees = Object.keys(local.lire("ratees", {})).length;
-    const tuile = (href, icone, titre, detail, cls) => el("a", { class: "tuile" + (cls ? " " + cls : ""), href },
-      el("span", { class: "tuile-ico", "aria-hidden": "true", text: icone }),
-      el("span", { class: "tuile-titre", text: titre }),
-      el("span", { class: "tuile-detail", text: detail }));
+    const lues = local.lire("lues", {});
+    // Une tuile a deux faces : le recto dit quoi faire, le verso (au survol) donne les détails.
+    const tuile = (href, icone, titre, detail, cls, verso, action) => {
+      const lignes = el("span", { class: "verso-lignes" }, (verso || []).slice(0, 3).map(l => el("span", { text: l })));
+      return el("a", { class: "tuile retourne" + (cls ? " " + cls : ""), href },
+        el("span", { class: "ret-in" },
+          el("span", { class: "cote c-recto" },
+            el("span", { class: "tuile-ico", "aria-hidden": "true", text: icone }),
+            el("span", { class: "tuile-titre", text: titre }),
+            el("span", { class: "tuile-detail", text: detail })),
+          el("span", { class: "cote c-verso", "aria-hidden": "true" },
+            lignes,
+            el("span", { class: "verso-action", text: (action || "Ouvrir") + " →" }))));
+    };
     const tuiles = [], pris = new Set();
     // tuiles de remplacement quand il n'y a rien de mieux à proposer (jamais deux fois la même)
     const SECOURS = [
-      ["examen", "#/examen", "🎯", "Mode examen", "Teste-toi sur une matière"],
-      ["defi", "#/defi", "🏆", "Défi de la semaine", "Mesure-toi à la classe"],
-      ["proposer", "#/proposer", "✚", "Proposer une fiche", "Partage tes cours"],
+      ["examen", "#/examen", "🎯", "Mode examen", "Teste-toi sur une matière", ["Questions tirées au hasard dans les fiches", "Score à la fin, sans aide"], "S'entraîner"],
+      ["defi", "#/defi", "🏆", "Défi de la semaine", "Mesure-toi à la classe", ["Les mêmes questions pour toute la classe", "Classement avec pseudo (facultatif)"], "Relever le défi"],
+      ["proposer", "#/proposer", "✚", "Proposer une fiche", "Partage tes cours", ["Envoie une fiche ou une correction", "Un admin la relit avant publication"], "Proposer"],
     ];
     const secours = () => {
-      const [k, h, i, t, d] = SECOURS.find(([k]) => !pris.has(k));
+      const [k, h, i, t, d, v, a] = SECOURS.find(([k]) => !pris.has(k));
       pris.add(k);
-      return tuile(h, i, t, d);
+      return tuile(h, i, t, d, "", v, a);
     };
 
-    // 1. révision du jour (le nombre arrive juste après)
-    const rev = tuile("#/revision", "🔁", "Révision du jour", "…", "principale");
-    nbCartesDuJour().then(n => {
+    // 1. révision du jour (les chiffres arrivent juste après)
+    const rev = tuile("#/revision", "🔁", "Révision du jour", "…", "principale", ["Calcul en cours…"], "Commencer");
+    api("cartes").then(({ cartes }) => {
+      const { dues, neuves } = cartesDuJour(cartes), n = dues.length + neuves.length;
       rev.querySelector(".tuile-detail").textContent = n ? `${n} carte${n > 1 ? "s" : ""} à revoir` : "Tout est à jour ✓";
+      rev.querySelector(".verso-lignes").replaceChildren(...[
+        `${dues.length} à revoir · ${neuves.length} nouvelle${neuves.length > 1 ? "s" : ""}`,
+        n ? `Environ ${Math.max(1, Math.round(n * 12 / 60))} min` : "Reviens demain pour la suite",
+      ].map(t => el("span", { text: t })));
       if (!n) rev.classList.remove("principale");
-    });
+    }).catch(() => {});
     tuiles.push(rev); pris.add("revision");
 
-    // 2. prochain contrôle, sinon mode examen
+    // 2. prochain contrôle, sinon une tuile de remplacement
     const ctrl = (regl && regl.controles || []).filter(k => joursAvant(k.date) >= 0).sort((a, b) => a.date.localeCompare(b.date))[0];
-    if (ctrl) tuiles.push(colorer(tuile("#/controle/" + ctrl.id, ctrl.emoji || "📅", "Prochain contrôle", `${nomControle(ctrl)} · ${quand(ctrl)}`, joursAvant(ctrl.date) <= 7 ? "urgent" : ""), ctrl.matiere));
-    else tuiles.push(secours());
+    if (ctrl) {
+      const nbJ = (ctrl.fiches || []).length;
+      tuiles.push(colorer(tuile("#/controle/" + ctrl.id, ctrl.emoji || "📅", "Prochain contrôle", `${nomControle(ctrl)} · ${quand(ctrl)}`, joursAvant(ctrl.date) <= 7 ? "urgent" : "",
+        [ctrl.matiere, dateLongue(ctrl), nbJ ? `${nbJ} fiche${nbJ > 1 ? "s" : ""} à réviser` : "Pas de fiche jointe"].filter(Boolean), "Préparer"), ctrl.matiere));
+    } else tuiles.push(secours());
 
-    // 3. reprendre la dernière fiche ouverte, sinon les nouveautés
+    // 3. reprendre la dernière fiche ouverte, sinon une tuile de remplacement
     const der = local.lire("derniere-fiche", null);
     const fDer = der && liste.find(f => f.id === der);
-    if (fDer) tuiles.push(tuile("#/fiche/" + encodeURIComponent(fDer.id), "📖", "Reprendre", fDer.titre));
+    if (fDer) tuiles.push(tuile("#/fiche/" + encodeURIComponent(fDer.id), ICONES_GENRE[fDer.genre || "fiche"] || "📖", "Reprendre", fDer.titre, "",
+      [fDer.matiere, fDer.chapitre || fDer.theme, lues[fDer.id] ? "Ouverte le " + dateFr(lues[fDer.id]) : ""].filter(Boolean), "Continuer"));
     else tuiles.push(secours());
 
     // 4. points faibles s'il y en a, sinon progression
-    if (nbRatees) { tuiles.push(tuile("#/points-faibles", "🩹", "Points faibles", `${nbRatees} question${nbRatees > 1 ? "s" : ""} à retravailler`)); pris.add("points-faibles"); }
-    else { tuiles.push(tuile("#/progression", s ? "🔥" : "📊", "Ma progression", s ? `${s} jour${s > 1 ? "s" : ""} de suite` : "Commence ta série aujourd'hui")); pris.add("progression"); }
+    const nbLues = Object.keys(lues).length;
+    if (nbRatees) { tuiles.push(tuile("#/points-faibles", "🩹", "Points faibles", `${nbRatees} question${nbRatees > 1 ? "s" : ""} à retravailler`, "",
+      ["Les questions ratées en quiz et en examen", "Réussis-les pour les faire disparaître"], "Retravailler")); pris.add("points-faibles"); }
+    else { tuiles.push(tuile("#/progression", s ? "🔥" : "📊", "Ma progression", s ? `${s} jour${s > 1 ? "s" : ""} de suite` : "Commence ta série aujourd'hui", "",
+      [`${nbLues} fiche${nbLues > 1 ? "s" : ""} ouverte${nbLues > 1 ? "s" : ""} sur ${liste.length}`, s ? `Série en cours : ${s} j` : "Révise aujourd'hui pour lancer ta série"], "Voir")); pris.add("progression"); }
 
     const liens = [
       ["examen", "#/examen", "🎯 Mode examen"], ["defi", "#/defi", "🏆 Défi"], ["progression", "#/progression", s ? `🔥 ${s} j · Progression` : "📊 Progression"],
