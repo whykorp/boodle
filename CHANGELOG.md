@@ -6,6 +6,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ### Ajouté
 - **Auto-complétion de la recherche** : pendant la frappe, une liste propose les **définitions** (terme + début du texte) et les **fiches** correspondantes, plus « Chercher dans tous les cours ». Navigation au clavier (↑ ↓ Entrée Échap), raccourcis `/` et Ctrl+K pour aller dans le champ, accessible (combobox ARIA). Nouvelle route `/api/suggestions`.
+- `outils/dev.py` : lance Boodle en local en une commande (http://localhost:8080) pour tester une branche.
 
 ### Modifié
 - **Page de résultats** en trois sections bien distinctes : 📖 Définitions (cartes mises en avant, texte complet et source), 📚 Fiches, 📝 Passages de cours (extrait surligné, centré sur le mot cherché). Les petits mots (« de », « la »…) sont ignorés et les titres ne sont plus comptés comme passages.

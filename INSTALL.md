@@ -129,6 +129,14 @@ Les nouveautés sont listées dans `CHANGELOG.md`.
 Les anciens noms `SIO_*` sont encore acceptés.
 
 ## Tester en local, sans serveur
+Le plus simple, une seule commande (API + pages + CSP comme en prod, données dans `/tmp/boodle-dev`) :
+```bash
+python3 outils/dev.py                    # fiches d'exemple
+python3 outils/dev.py ~/chemin/vers/fiches   # ou ton dépôt de fiches
+```
+Puis ouvre http://localhost:8080 et entre le code affiché dans le terminal.
+
+À la main :
 ```bash
 mkdir -p /tmp/boodle && cp -r exemple-contenu /tmp/boodle/contenu
 BOODLE_DATA_DIR=/tmp/boodle BOODLE_COOKIE_SECURE=0 python3 server/app.py
