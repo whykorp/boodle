@@ -467,6 +467,17 @@
       el("span", { class: "tuile-titre", text: titre }),
       el("span", { class: "tuile-detail", text: detail }));
     const tuiles = [], pris = new Set();
+    // tuiles de remplacement quand il n'y a rien de mieux à proposer (jamais deux fois la même)
+    const SECOURS = [
+      ["examen", "#/examen", "🎯", "Mode examen", "Teste-toi sur une matière"],
+      ["defi", "#/defi", "🏆", "Défi de la semaine", "Mesure-toi à la classe"],
+      ["proposer", "#/proposer", "✚", "Proposer une fiche", "Partage tes cours"],
+    ];
+    const secours = () => {
+      const [k, h, i, t, d] = SECOURS.find(([k]) => !pris.has(k));
+      pris.add(k);
+      return tuile(h, i, t, d);
+    };
 
     // 1. révision du jour (le nombre arrive juste après)
     const rev = tuile("#/revision", "🔁", "Révision du jour", "…", "principale");
@@ -479,13 +490,13 @@
     // 2. prochain contrôle, sinon mode examen
     const ctrl = (regl && regl.controles || []).filter(k => joursAvant(k.date) >= 0).sort((a, b) => a.date.localeCompare(b.date))[0];
     if (ctrl) tuiles.push(colorer(tuile("#/controle/" + ctrl.id, ctrl.emoji || "📅", "Prochain contrôle", `${nomControle(ctrl)} · ${quand(ctrl)}`, joursAvant(ctrl.date) <= 7 ? "urgent" : ""), ctrl.matiere));
-    else { tuiles.push(tuile("#/examen", "🎯", "Mode examen", "Teste-toi sur une matière")); pris.add("examen"); }
+    else tuiles.push(secours());
 
     // 3. reprendre la dernière fiche ouverte, sinon les nouveautés
     const der = local.lire("derniere-fiche", null);
     const fDer = der && liste.find(f => f.id === der);
     if (fDer) tuiles.push(tuile("#/fiche/" + encodeURIComponent(fDer.id), "📖", "Reprendre", fDer.titre));
-    else tuiles.push(tuile("#/examen", "🎯", "Mode examen", "Teste-toi sur une matière")), pris.add("examen");
+    else tuiles.push(secours());
 
     // 4. points faibles s'il y en a, sinon progression
     if (nbRatees) { tuiles.push(tuile("#/points-faibles", "🩹", "Points faibles", `${nbRatees} question${nbRatees > 1 ? "s" : ""} à retravailler`)); pris.add("points-faibles"); }
